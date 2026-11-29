@@ -9,12 +9,14 @@
 - 各子页面（FSRS、计划学习、听抄、阅读、课文背诵、联机对战、设置子页）的自绘容器统一改为 M3 `Card`、`Chip`、`CircleAvatar`
 - 统一圆角 token（卡片 16 / 控件 12 / 底部面板 28）与按钮、下拉、滑块等组件主题；设置行在系统大字号下自动换行
 - 抽出共享 `StatusChip`、`SettingSliderRow`，`StatCard` 与 `ReviewForecastChart` 改为自适应 `Card`
+- 改悬浮导航栏
 
 ### Fixed
 
 - 修复词库词条数少于请求数量时 `getRandomWords` 可能死循环的问题
 - 修复 FSRS 设置页拖动滑块时重复扫描全部词库分类的问题
 - 修复了FSRS复习中进度条的逻辑
+- 修复窄屏幕设备在启动时的的问题
 
 ### Changed
 
