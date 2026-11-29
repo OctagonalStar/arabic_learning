@@ -15,7 +15,7 @@ import 'package:arabic_learning/services/app_data.dart' show AppData;
 import 'package:arabic_learning/services/global_state.dart' show Global;
 import 'package:arabic_learning/services/update_service.dart' show UpdateService;
 import 'package:arabic_learning/widgets/update_sheet.dart' show showUpdateSheet;
-import 'package:arabic_learning/theme/tokens.dart' show AppBreakpoints, AppMotion;
+import 'package:arabic_learning/theme/tokens.dart' show AppMotion;
 import 'package:arabic_learning/widgets/feedback.dart' show LoadingIndicator;
 import 'package:arabic_learning/widgets/kit.dart';
 import 'package:arabic_learning/widgets/motion.dart' show CrossFadeSwitcher;
@@ -188,87 +188,22 @@ const List<_NavItem> _navItems = [
 
 class _MyHomePageState extends State<MyHomePage> {
   final PageController _pageController = PageController(initialPage: 0);
-  int get _index => _pageController.hasClients ? _pageController.page!.round() : 0;
+  int get _index => tempDes == null ? _pageController.hasClients ? (_pageController.page??0).round() : 0 : tempDes!;
+  int? tempDes;
+  int? tempFrom;
   bool _startupPromptsScheduled = false;
   bool _notificationPermissionAsked = false;
   late void Function(void Function() fn) railState;
 
-  Widget _buildMobilePageView(List<Widget> pages) {
-    return PageView(
-      controller: _pageController,
-      onPageChanged: (_) => railState((){}),
-      children: pages,
-    );
-  }
-
-  Widget _buildDesktopLayout(BuildContext context, List<Widget> pages) {
-    context.read<Global>().uiLogger.fine("构建 DesktopLayout");
-    return Row(
-      children: [
-        StatefulBuilder(
-          builder: (context, setLocalState) {
-            railState = setLocalState;
-            return NavigationRail(
-              // 固定 88：标签常显后不再随窗口宽度变化，避免导航区忽宽忽窄。
-              minWidth: 88,
-              selectedIndex: _index,
-              onDestinationSelected: _onNavigationTapped,
-              labelType: NavigationRailLabelType.all,
-              // 目的地靠近顶部，底部留白给未来的账户/版本入口。
-              groupAlignment: -0.9,
-              destinations: [
-                for (final _NavItem item in _navItems)
-                  NavigationRailDestination(
-                    icon: Icon(item.icon),
-                    selectedIcon: Icon(item.selectedIcon),
-                    label: Text(item.label),
-                  ),
-              ],
-            );
-          }
-        ),
-        const VerticalDivider(thickness: 1, width: 1),
-        Expanded(child: PageView(controller: _pageController, scrollDirection: Axis.vertical, onPageChanged: (_) => railState((){}), physics: NeverScrollableScrollPhysics(), children: pages)),
-      ],
-    );
-  }
-
-  Widget _buildMobileLayout(BuildContext context, List<Widget> pages) {
-    context.read<Global>().uiLogger.fine("构建 MobileLayout");
-    return Column(
-      children: [
-        Expanded(child: _buildMobilePageView(pages)),
-        StatefulBuilder(
-          builder: (context, setLocalState) {
-            railState = setLocalState;
-            return NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: _onNavigationTapped,
-              // 高度夹在 48–80：矮横屏下主页磁贴要求导航栏不高于 52，大屏不随屏高拉高。
-              height: clampDouble(MediaQuery.sizeOf(context).height * 0.1, 48.0, 80.0),
-              animationDuration: AppMotion.medium,
-              destinations: [
-                for (final _NavItem item in _navItems)
-                  NavigationDestination(
-                    icon: Icon(item.icon),
-                    selectedIcon: Icon(item.selectedIcon),
-                    label: item.label,
-                  ),
-              ],
-            );
-          }
-        ),
-      ],
-    );
-  }
-
   void _onNavigationTapped(int index) {
     if (_index == index) return;
+    tempFrom = _index;
+    tempDes = index;
     _pageController.animateToPage(
       index,
       duration: AppMotion.medium,
       curve: AppMotion.standardCurve,
-    );
+    ).whenComplete(() {tempDes = null;tempFrom = null;});
   }
 
   @override
@@ -373,16 +308,84 @@ class _MyHomePageState extends State<MyHomePage> {
             ),
         ],
       ),
-      body: SafeArea(top: false, child: LayoutBuilder(
-        builder: (context, constraints) {
-          // 根据屏幕宽度决定使用哪种布局（断点与 AdaptiveScope.isWide 一致）
-          if (constraints.maxWidth > AppBreakpoints.mobile) {
-            return _buildDesktopLayout(context, pages);
-          } else {
-            return _buildMobileLayout(context, pages);
-          }
-        },
-      )),
+      body: SafeArea(
+        top: false, 
+        child: Stack(
+          children: [
+            PageView(
+              controller: _pageController,
+              onPageChanged: (_) => railState((){}),
+              children: pages,
+            ),
+            StatefulBuilder(
+              builder: (context, setLocalState) {
+                railState = setLocalState;
+                double width = clampDouble(MediaQuery.sizeOf(context).width * 0.80, 100, 500);
+                return Positioned(
+                  width:  width,
+                  left: (MediaQuery.sizeOf(context).width - width)/2,
+                  bottom: MediaQuery.sizeOf(context).height * 0.03,
+                  height: MediaQuery.sizeOf(context).height * 0.07,
+                  child: Container(
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.all(Radius.circular(50.0)),
+                      color: Theme.of(context).colorScheme.onInverseSurface
+                    ),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.0, end: _index.toDouble()), 
+                      duration: AppMotion.medium, 
+                      curve: AppMotion.standardCurve,
+                      builder: (context, value, child) {
+                        return Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            for (final int i in List.generate(_navItems.length, (index) => index))
+                              Button(
+                                onPressed: () {
+                                  _onNavigationTapped(i);
+                                },
+                                backgroundColor: Colors.transparent,
+                                shadowColor: Colors.transparent,
+                                padding: EdgeInsetsGeometry.all(0),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.all(Radius.circular(50.0)),
+                                    color: i == _index ? Theme.of(context).colorScheme.onPrimary : null
+                                  ),
+                                  width: width 
+                                          * (i == _index ? 0.35 : 0.20) 
+                                          * (tempFrom == i 
+                                            ? (2 - 1 * ((tempFrom! - value)/(tempFrom! - tempDes!))) 
+                                            : tempDes == i 
+                                              ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!)))
+                                              : 1
+                                          ),
+                                  padding: EdgeInsets.symmetric(vertical: 21, horizontal: i == _index ? tempDes == i ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!))) * 20.0: 20.0 : 10.0),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                    children: [
+                                      Icon(
+                                        i == _index ? _navItems[i].selectedIcon : _navItems[i].icon,
+                                        size: width * 0.07
+                                      ),
+                                      if((i == _index && tempDes == null) || (tempDes == i && (tempDes! - value).abs() < 0.8) || (i == tempFrom && (tempDes! - value).abs() > 0.5) )
+                                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_navItems[i].label, style: Theme.of(context).textTheme.headlineSmall, overflow: TextOverflow.fade)))
+                                    ],
+                                  ),
+                                ),
+                              )
+                          ]
+                        );
+                      }
+                    ),
+                  ),
+                );
+              }
+            ),
+          ],
+        )
+      ),
     );
   }
 }

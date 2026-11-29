@@ -482,6 +482,7 @@ class _SettingPage extends State<SettingPage> {
                     ),
                   ],
                 ),
+                SizedBox(height: 150)
               ],
             ),
           ),
