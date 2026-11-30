@@ -10,6 +10,7 @@
 - 统一圆角 token（卡片 16 / 控件 12 / 底部面板 28）与按钮、下拉、滑块等组件主题；设置行在系统大字号下自动换行
 - 抽出共享 `StatusChip`、`SettingSliderRow`，`StatCard` 与 `ReviewForecastChart` 改为自适应 `Card`
 - 改悬浮导航栏
+- 修复悬浮导航栏高度问题
 
 ### Fixed
 
