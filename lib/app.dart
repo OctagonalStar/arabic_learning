@@ -345,6 +345,7 @@ class _MyHomePageState extends State<MyHomePage> {
                                 onPressed: () {
                                   _onNavigationTapped(i);
                                 },
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(50.0))),
                                 backgroundColor: Colors.transparent,
                                 shadowColor: Colors.transparent,
                                 padding: EdgeInsetsGeometry.all(0),
@@ -361,7 +362,7 @@ class _MyHomePageState extends State<MyHomePage> {
                                               ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!)))
                                               : 1
                                           ),
-                                  padding: EdgeInsets.symmetric(vertical: 21, horizontal: i == _index ? tempDes == i ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!))) * 20.0: 20.0 : 10.0),
+                                  padding: EdgeInsets.symmetric(vertical: MediaQuery.sizeOf(context).height * 0.015, horizontal: i == _index ? tempDes == i ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!))) * 20.0: 20.0 : 10.0),
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                                     children: [
