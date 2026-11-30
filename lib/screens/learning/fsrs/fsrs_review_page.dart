@@ -24,7 +24,7 @@ class _MainFSRSPageState extends State<MainFSRSPage> {
   FSRS fsrs = FSRS();
   /// 进入页面时已逾期的单词；进度条的分母，为空则不显示进度条。
   late int _overdue;
-  late void Function(void Function() fn) _refreshProgress;
+  void Function(void Function() fn)? _refreshProgress;
 
   @override
   void initState() {
@@ -146,7 +146,7 @@ class _MainFSRSPageState extends State<MainFSRSPage> {
               fsrs: widget.fsrs,
               rnd: sharedRnd,
               onNext: _nextPage,
-              onReviewed: (_) => _refreshProgress((){}),
+              onReviewed: (_) => _refreshProgress??((){}),
             );
           },
         ),
