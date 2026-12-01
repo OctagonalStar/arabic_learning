@@ -146,7 +146,10 @@ class _MainFSRSPageState extends State<MainFSRSPage> {
               fsrs: widget.fsrs,
               rnd: sharedRnd,
               onNext: _nextPage,
-              onReviewed: (_) => _refreshProgress??((){}),
+              onReviewed: (_) {
+                if(_refreshProgress != null) {
+                  return _refreshProgress!((){});
+                }},
             );
           },
         ),

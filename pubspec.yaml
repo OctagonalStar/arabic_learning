@@ -62,7 +62,7 @@ dependencies:
   wakelock_plus: ^1.5.1
   record: ^7.1.2
   dynamic_color: ^2.1.0
-  drift: ^2.32.0
+  drift: ^2.35.4
   drift_flutter: ^0.3.1
 
 # dart_pubspec_licenses -> pana 与 Flutter 3.50 的 flutter_test / flutter_launcher_icons 版本约束冲突。
