@@ -10,9 +10,10 @@ import 'package:provider/provider.dart';
 
 import '../helpers/test_env.dart';
 
-/// 应用外壳在多尺寸下的冒烟测试：验证响应式布局选择正确且无 overflow。
+/// 应用外壳在多尺寸下的冒烟测试：验证悬浮导航在各尺寸下可用且无 overflow。
 ///
 /// 尺寸覆盖：手机竖屏、平板竖屏、桌面横屏与桌面最小尺寸（矮横屏）。
+/// 导航已统一为单套悬浮胶囊（不再是 NavigationRail / NavigationBar 二选一）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -45,13 +46,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // 未选中状态下导航项的图标（NavigationBar 与 NavigationRail 共用）
+  /// 未选中状态下导航项的图标（四个 Tab 共用一套胶囊导航）
   const List<IconData> unselectedNavIcons = <IconData>[
     Icons.home_outlined,
     Icons.book_outlined,
     Icons.edit_outlined,
     Icons.settings_applications_outlined,
   ];
+
+  /// 胶囊导航存在、可点（触控高度不低于 48dp）且没有退回两套旧导航。
+  void expectFloatingNav(WidgetTester tester) {
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.text('主页'), findsOneWidget);
+    final Finder homeButton = find.byTooltip('主页');
+    expect(homeButton, findsOneWidget);
+    expect(tester.getSize(homeButton).height, greaterThanOrEqualTo(48.0));
+  }
 
   /// 依次切换到 4 个顶层 Tab，并在每次切换后断言无布局异常。
   Future<void> switchThroughTabs(WidgetTester tester, Size size) async {
@@ -66,37 +77,39 @@ void main() {
     }
   }
 
-  testWidgets('手机 360x640：移动布局且无 overflow', (WidgetTester tester) async {
+  testWidgets('手机 360x640：悬浮导航且无 overflow', (WidgetTester tester) async {
     await pumpShell(tester, const Size(360, 640));
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.byType(NavigationRail), findsNothing);
-    expect(find.text('主页'), findsOneWidget);
+    expectFloatingNav(tester);
   });
 
-  testWidgets('平板 800x1280：宽度断点走桌面布局且无 overflow', (WidgetTester tester) async {
+  testWidgets('平板 800x1280：同一套悬浮导航且无 overflow', (WidgetTester tester) async {
     await pumpShell(tester, const Size(800, 1280));
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expectFloatingNav(tester);
   });
 
-  testWidgets('桌面 1280x800：桌面布局且无 overflow', (WidgetTester tester) async {
+  testWidgets('桌面 1280x800：同一套悬浮导航且无 overflow', (WidgetTester tester) async {
     await pumpShell(tester, const Size(1280, 800));
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expectFloatingNav(tester);
   });
 
   testWidgets('桌面最小尺寸 480x420（矮横屏）：可用且无 overflow', (WidgetTester tester) async {
     await pumpShell(tester, const Size(480, 420));
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.byType(NavigationRail), findsNothing);
+    expectFloatingNav(tester);
+  });
+
+  testWidgets('最小手机 320x568：导航不溢出且触控高度达标', (WidgetTester tester) async {
+    await pumpShell(tester, const Size(320, 568));
+
+    expect(tester.takeException(), isNull);
+    expectFloatingNav(tester);
   });
 
   group('四个顶层 Tab 在多尺寸下切换无 overflow', () {

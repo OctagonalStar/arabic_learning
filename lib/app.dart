@@ -293,6 +293,10 @@ class _MyHomePageState extends State<MyHomePage> {
       TestPage(),
       SettingPage(),
     ];
+    // 悬浮导航的高度与底距独立计算：矮窗口下 0.07 屏高不足 48dp，触控会不达标。
+    final Size screen = MediaQuery.sizeOf(context);
+    final double navBarBottom = clampDouble(screen.height * 0.03, 8.0, 24.0);
+    final double navBarHeight = clampDouble(screen.height * 0.07, 56.0, 72.0);
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
@@ -312,20 +316,24 @@ class _MyHomePageState extends State<MyHomePage> {
         top: false, 
         child: Stack(
           children: [
-            PageView(
-              controller: _pageController,
-              onPageChanged: (_) => railState((){}),
-              children: pages,
+            // 悬浮导航覆盖在内容之上，页面需预留同等底部空间，否则滚动末尾会被遮挡。
+            Padding(
+              padding: EdgeInsets.only(bottom: navBarHeight + navBarBottom),
+              child: PageView(
+                controller: _pageController,
+                onPageChanged: (_) => railState((){}),
+                children: pages,
+              ),
             ),
             StatefulBuilder(
               builder: (context, setLocalState) {
                 railState = setLocalState;
-                double width = clampDouble(MediaQuery.sizeOf(context).width * 0.80, 100, 500);
+                final double width = clampDouble(screen.width * 0.80, 100, 500);
                 return Positioned(
                   width:  width,
-                  left: (MediaQuery.sizeOf(context).width - width)/2,
-                  bottom: MediaQuery.sizeOf(context).height * 0.03,
-                  height: MediaQuery.sizeOf(context).height * 0.07,
+                  left: (screen.width - width)/2,
+                  bottom: navBarBottom,
+                  height: navBarHeight,
                   child: Container(
                     clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
@@ -341,38 +349,47 @@ class _MyHomePageState extends State<MyHomePage> {
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
                             for (final int i in List.generate(_navItems.length, (index) => index))
-                              Button(
-                                onPressed: () {
-                                  _onNavigationTapped(i);
-                                },
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(50.0))),
-                                backgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                                padding: EdgeInsetsGeometry.all(0),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.all(Radius.circular(50.0)),
-                                    color: i == _index ? Theme.of(context).colorScheme.onPrimary : null
-                                  ),
-                                  width: width 
-                                          * (i == _index ? 0.35 : 0.20) 
-                                          * (tempFrom == i 
-                                            ? (2 - 1 * ((tempFrom! - value)/(tempFrom! - tempDes!))) 
-                                            : tempDes == i 
-                                              ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!)))
-                                              : 1
-                                          ),
-                                  padding: EdgeInsets.symmetric(vertical: MediaQuery.sizeOf(context).height * 0.015, horizontal: i == _index ? tempDes == i ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!))) * 20.0: 20.0 : 10.0),
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                    children: [
-                                      Icon(
-                                        i == _index ? _navItems[i].selectedIcon : _navItems[i].icon,
-                                        size: width * 0.07
+                              SizedBox(
+                                // 宽度必须落在 Button 外层：FilledButton 自带 64dp 最小宽度，
+                                // 只在内层 Container 上设宽度会被该下限撑破（360dp 屏溢出）。
+                                // 高度固定为 48dp 触控下限，矮窗口下也不会缩到不可点。
+                                width: width
+                                        * (i == _index ? 0.35 : 0.20)
+                                        * (tempFrom == i
+                                          ? (2 - 1 * ((tempFrom! - value)/(tempFrom! - tempDes!)))
+                                          : tempDes == i
+                                            ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!)))
+                                            : 1
+                                        ),
+                                height: navBarHeight - 8,
+                                child: Tooltip(
+                                  message: _navItems[i].label,
+                                  child: Button(
+                                    onPressed: () {
+                                      _onNavigationTapped(i);
+                                    },
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(50.0))),
+                                    backgroundColor: Colors.transparent,
+                                    shadowColor: Colors.transparent,
+                                    padding: EdgeInsetsGeometry.all(0),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.all(Radius.circular(50.0)),
+                                        color: i == _index ? Theme.of(context).colorScheme.onPrimary : null
                                       ),
-                                      if((i == _index && tempDes == null) || (tempDes == i && (tempDes! - value).abs() < 0.8) || (i == tempFrom && (tempDes! - value).abs() > 0.5) )
-                                        Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_navItems[i].label, style: Theme.of(context).textTheme.headlineSmall, overflow: TextOverflow.fade)))
-                                    ],
+                                      padding: EdgeInsets.symmetric(vertical: navBarHeight * 0.015, horizontal: i == _index ? tempDes == i ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!))) * 20.0: 20.0 : 10.0),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                        children: [
+                                          Icon(
+                                            i == _index ? _navItems[i].selectedIcon : _navItems[i].icon,
+                                            size: width * 0.07
+                                          ),
+                                          if((i == _index && tempDes == null) || (tempDes == i && (tempDes! - value).abs() < 0.8) || (i == tempFrom && (tempDes! - value).abs() > 0.5) )
+                                            Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_navItems[i].label, style: Theme.of(context).textTheme.headlineSmall, overflow: TextOverflow.fade)))
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               )

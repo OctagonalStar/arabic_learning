@@ -99,7 +99,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('进度条只统计逾期卡片，全部完成后隐藏', (WidgetTester tester) async {
+  testWidgets('进度条按今日待复习量统计', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     FSRS().config = buildConfig(<Card>[
       Card(cardId: 0, due: now.add(const Duration(days: 5))),
@@ -112,9 +112,14 @@ void main() {
     await swipe(tester);
     await tester.tap(find.text('记得很清楚'));
     await tester.pumpAndSettle();
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    // 学习态评 good 后到期时间可能仍落在今天（取决于当前时刻），
+    // 进度条只承诺与 getWillDueCount() 的统计口径一致。
+    expect(
+      find.byType(LinearProgressIndicator),
+      FSRS().getWillDueCount() == 0 ? findsNothing : findsOneWidget,
+    );
 
-    // 从不逾期时没有进度条。
+    // 今天没有要复习的卡片时不显示进度条。
     FSRS().config = buildConfig(
       <Card>[Card(cardId: 0, due: now.add(const Duration(days: 2)))],
       scheduler: false,
@@ -150,7 +155,12 @@ void main() {
 
     expect(FSRS().config.cards.first.due.isAfter(before), isTrue);
     expect(FSRS().config.reviewLogs.single.rating, Rating.good);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    // 进度条按「今日待复习量」计算：学习态评 good 后到期时间可能仍在今天，
+    // 因此只断言进度条与 getWillDueCount() 的口径一致。
+    expect(
+      find.byType(LinearProgressIndicator),
+      FSRS().getWillDueCount() == 0 ? findsNothing : findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

@@ -59,9 +59,11 @@ lib/
 - **全应用只有一个 provider：`Global`**（`services/global_state.dart`）。其余是手写单例
   （`AppData()`、`FSRS()`、静态 `BKSearch`）或页面局部 `ChangeNotifier`（`PKServer`、`SingleSelectionNotifier`）。
   `context.read<Global>()` 常只用于写日志（`uiLogger`）。
-- **导航不是路由表**：`MaterialApp.home` + 自适应壳 `MyHomePage`——桌面（宽 > `AppBreakpoints.mobile`）
-  用 `NavigationRail` + 纵向 `PageView` 四页（Home/Learning/Test/Setting），移动端用横向 `PageView` +
-  `NavigationBar`，共用一个 `PageController`；无命名路由、无路由包。详情页统一用
+- **导航不是路由表**：`MaterialApp.home` + 自适应壳 `MyHomePage`——所有尺寸共用一条手搓的**悬浮胶囊导航**
+  （`Positioned` 覆盖在横向 `PageView` 四页 Home/Learning/Test/Setting 之上，共用一个 `PageController`；
+  宽度 `0.8 屏宽` clamp 100..500，高度 clamp 56..72，底距 clamp 8..24，页面用同值 `Padding.bottom` 让出空间）。
+  **导航项宽度必须写在 `Button` 外层 `SizedBox` 上**：`FilledButton` 自带 `minWidth = 64`，写在内层 `Container`
+  会被夹到 64 而把整行撑溢出；无命名路由、无路由包。详情页统一用
   `lib/core/navigation.dart` 的 `pushPage` / `pushPageOn`（已持有 `NavigatorState`）/ `replacePage`，
   `MaterialPageRoute` 只在该文件内构造，转场由 `theme/page_transitions.dart` 统一提供。
 - **分层**：`screens` → `services`/`models`/`theme`/`widgets` → `core`。
