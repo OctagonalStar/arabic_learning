@@ -184,7 +184,6 @@ class _RootDetailPageState extends State<RootDetailPage> {
         child: Center(
           child: FlipRootCard(
             root: widget.root,
-            startOnBack: true,
             width: width,
             height: height,
             onFavoriteChanged: () => setState(() {}),

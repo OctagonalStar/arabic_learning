@@ -69,9 +69,10 @@ class RootEntry {
 RootEntry? buildRootEntry(String key, List<WordItem> words) {
   if (key.isEmpty || words.isEmpty) return null;
   final List<WordItem> ordered = simplestFirst(words);
+  final String display = _mostCommonRootText(ordered);
   return RootEntry(
     key: key,
-    display: _mostCommonRootText(ordered),
+    display: display.isEmpty ? key : display,
     meaning: deriveRootMeaning(ordered),
     words: List<WordItem>.unmodifiable(ordered),
   );

@@ -74,7 +74,9 @@ void main() {
 
     await pumpPage(tester);
     expect(find.text('ك ت ب'), findsOneWidget);
-    expect(find.text('写'), findsOneWidget);
+    // 词根释义既是卡面标题，也会出现在同根词条目的中文释义里。
+    expect(find.text('写'), findsWidgets);
+    expect(find.text('同根词 (2)'), findsOneWidget);
     expect(find.text('记得很清楚'), findsOneWidget);
 
     await tester.tap(find.text('记得很清楚'));

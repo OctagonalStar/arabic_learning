@@ -170,6 +170,13 @@ class ArabicStemmer {
     // 必须是4个字母，以Alef结尾
     _RootPattern("Comparative Fem (Fu'la)", r'^(.)(.)(.)ا$', ArabicPOS.noun),
 
+    // --- فَعال / فِعال（كتاب、سلام、جهاد）：以 ا 作 R3 的 4 字母词式 ---
+    // 必须放在 Form III（第二位是 ا）之后，否则会抢走 فاعل 的匹配。
+    _RootPattern("Fa'aal (فَعال)", r'^(.)(.)ا(.)$', ArabicPOS.noun),
+
+    // --- 词根字母以 ش 为 R3 的 Masdar：تَفْعِيل（تدريس → د ر س）---
+    _RootPattern("Masdar (Taf'eel)", r'^ت(.)(.)ي(.)$', ArabicPOS.noun),
+
     // --- Form IV (Participle) ---
     _RootPattern("Form IV (Participle)", r'^م(.)(.)(.)$', ArabicPOS.noun), 
     
@@ -194,26 +201,87 @@ class ArabicStemmer {
     return res.trim();
   }
 
+  /// 词尾「字母 + 叠音符」：符号顺序不固定（`مَدَّ` 里 fatha 就写在 shadda 前），
+  /// 结尾还可能挂一个宾格 ألف（`جِدًّا`），所以用扫描而不是单个正则。
+  static bool _isArabicMark(int code) =>
+      (code >= 0x064B && code <= 0x065F) || code == 0x0670 || (code >= 0x06D6 && code <= 0x06ED);
+
   /// 分析单词，返回其词根和匹配的模式。
+  ///
+  /// 无法得到三母以上词根时 `root` 返回空串：`من`、`في` 这类虚词不该被当成
+  /// 「一个字母的词根」参与同根分组。
   AnalysisResult analyze(String word) {
-    String stem = normalize(word);
+    final String stem = normalize(word);
 
-    if (stem.length <= 2) return AnalysisResult(stem, "Too Short", ArabicPOS.unknown);
+    final AnalysisResult? matched = _matchPattern(stem);
+    if (matched != null) return matched;
 
-    // 遍历模式库，找到第一个匹配的模式
-    for (final pattern in _patterns) {
-      final match = pattern.regex.firstMatch(stem);
-      if (match != null) {
-        String r1 = match.group(pattern.groups[0])!;
-        String r2 = match.group(pattern.groups[1])!;
-        String r3 = match.group(pattern.groups[2])!;
-        return AnalysisResult(r1 + r2 + r3, pattern.name, pattern.pos);
+    // 词尾叠音符表示最后一个词根字母被并写（مَدَّ → مَد），补回来再试一次。
+    final String geminated = _ungeminate(word);
+    if (geminated.isNotEmpty) {
+      final AnalysisResult? retried = _matchPattern(geminated);
+      if (retried != null) return retried;
+    }
+
+    final String stripped = _fallbackStripping(geminated.isEmpty ? stem : geminated);
+    // 剥掉前后缀后再过一遍词式库：والكتاب → كتاب → ك ت ب。
+    final AnalysisResult? restripped = _matchPattern(stripped);
+    if (restripped != null) return restripped;
+    if (stripped.length < 3) return AnalysisResult('', "Too Short", ArabicPOS.unknown);
+    return AnalysisResult(stripped, "Fallback/Form I", ArabicPOS.unknown);
+  }
+
+  /// 按模式库提取词根；没有词式命中时返回 null。
+  AnalysisResult? _matchPattern(String stem) {
+    for (final _RootPattern pattern in _patterns) {
+      final Match? match = pattern.regex.firstMatch(stem);
+      if (match == null) continue;
+      final String r1 = match.group(pattern.groups[0])!;
+      final String r2 = match.group(pattern.groups[1])!;
+      final String r3 = match.group(pattern.groups[2])!;
+      return AnalysisResult(r1 + r2 + r3, pattern.name, pattern.pos);
+    }
+    return null;
+  }
+
+  /// 还原词尾叠音符吞掉的词根字母：`مَدَّ` → `مدد`、`يَمُدُّ` → `يمدد`。
+  ///
+  /// 词中叠音符属于 Form II/V 的重叠词式（`عَلَّمَ` 的 ل 不是词根字母），复制会
+  /// 把四母词式算成五母，故只处理叠音符落在**最后一个字母**的情况。
+  String _ungeminate(String word) {
+    final String text = word.trim();
+    // 去掉尾部符号后，末尾的 ألف 多半是宾格尾（جِدًّا），不当词根字母。
+    int end = text.length;
+    while (end > 0 && _isArabicMark(text.codeUnitAt(end - 1))) {
+      end--;
+    }
+    bool caseAlef = false;
+    if (end > 0 && text.codeUnitAt(end - 1) == 0x0627) {
+      caseAlef = true;
+      end--;
+      while (end > 0 && _isArabicMark(text.codeUnitAt(end - 1))) {
+        end--;
       }
     }
-    
-    // 如果没有模式匹配成功，则使用后备的词缀剥离方法
-    String fallbackRoot = _fallbackStripping(stem);
-    return AnalysisResult(fallbackRoot, "Fallback/Form I", ArabicPOS.unknown);
+    int base = end - 1;
+    while (base >= 0 && _isArabicMark(text.codeUnitAt(base))) {
+      base--;
+    }
+    if (base < 0) return '';
+    bool geminated = false;
+    for (int i = base + 1; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x0651) {
+        geminated = true;
+        break;
+      }
+    }
+    if (!geminated) return '';
+    final String letter = normalize(String.fromCharCode(text.codeUnitAt(base)));
+    if (letter.isEmpty) return '';
+    String stem = normalize(text);
+    if (caseAlef && stem.endsWith('ا')) stem = stem.substring(0, stem.length - 1);
+    if (!stem.endsWith(letter)) return '';
+    return '$stem$letter';
   }
 
   /// 提取单词的词根（仅返回词根字符串）。
@@ -221,13 +289,18 @@ class ArabicStemmer {
     return analyze(word).root;
   }
 
+  /// 连词/介词 + 定冠词（وال / فال / بال / كال / لل / ال）。
+  static final RegExp _leadingArticleRegExp = RegExp(r'^(?:[وفبكل])?(?:ال|لل)');
+
   /// 后备方案：通过剥离常见的前后缀来简化单词。
   String _fallbackStripping(String stem) {
     String s = stem;
-    
-    if (s.startsWith('وال') || s.startsWith('فال')) s = s.substring(1);
-    if (s.startsWith('لل') || s.startsWith('ال')) s = s.substring(2);
+
+    // 整体剥掉「前缀字母 + 定冠词」：والكتاب / بالكتاب / كالكتاب / للكتاب / الكتاب。
+    if (s.length > 4) s = s.replaceFirst(_leadingArticleRegExp, '');
     if (s.length > 3 && (s.startsWith('و') || s.startsWith('ف'))) s = s.substring(1);
+    // مَفْعَل 类名词（مدرس → درس）：模式库只覆盖 4 字母，长度不符时先剥 م 再匹配。
+    if (s.length > 4 && s.startsWith('م')) s = s.substring(1);
 
     if (s.length > 4) {
       if (s.endsWith('ات') || s.endsWith('ون') || s.endsWith('ين')) {
@@ -910,7 +983,8 @@ class RootIndex {
     for (final WordItem word in words) {
       if (word.root.isEmpty) continue;
       final String key = wordRoot(word);
-      if (key.isEmpty) continue;
+      // 一个字母的「词根」只可能来自虚词或脏数据，不构成词根卡。
+      if (key.length < 2) continue;
       grouped.putIfAbsent(key, () => <WordItem>[]).add(word);
     }
     final List<RootEntry> entries = <RootEntry>[];
