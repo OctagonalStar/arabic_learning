@@ -399,6 +399,9 @@ class _MyHomePageState extends State<MyHomePage> {
                                     shadowColor: Colors.transparent,
                                     padding: EdgeInsetsGeometry.all(0),
                                     child: Container(
+                                      // 撑满导航项高度：胶囊底色由这层 Container 画，
+                                      // 不显式给高度时只有图标那么高，看起来像一条细缝。
+                                      height: double.infinity,
                                       decoration: BoxDecoration(
                                         borderRadius: BorderRadius.all(Radius.circular(50.0)),
                                         color: i == _index ? Theme.of(context).colorScheme.onPrimary : null
