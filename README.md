@@ -87,7 +87,7 @@
 | Android | ✅ |
 | Windows | ✅ |
 | Linux | ✅ (请自行构建) |
-| macOS | ✅ |
+| macOS | ✅ (请自行构建) |
 | iOS | ✅ ~~无签名 IPA（需自行签名后安装）~~ 由于Xcode的限制不再提供IPA，你需要在Mac电脑上自行构建 |
 | Web | ✅ [在线体验](https://octagonalstar.github.io/arabic_learning/) |
 
