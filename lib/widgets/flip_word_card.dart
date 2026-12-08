@@ -23,11 +23,13 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:arabic_learning/core/date_utils.dart' show dueDayText;
 import 'package:arabic_learning/models/dict.dart' show WordItem;
-import 'package:arabic_learning/models/root.dart' show RootEntry;
+import 'package:arabic_learning/models/root.dart' show RootEntry, buildRootEntry;
+import 'package:arabic_learning/services/app_data.dart' show AppData;
 import 'package:arabic_learning/services/favorites.dart' show FavoriteStore;
 import 'package:arabic_learning/services/fsrs.dart' show FSRS;
-import 'package:arabic_learning/services/search.dart' show RootIndex;
+import 'package:arabic_learning/services/search.dart' show RootIndex, wordRoot;
 import 'package:arabic_learning/widgets/flip_root_card.dart' show showRootCardOverlay;
+import 'package:arabic_learning/widgets/overlays.dart' show showSnackBar;
 import 'package:arabic_learning/services/memberships.dart' show WordMembership, WordMembershipIndex;
 import 'package:arabic_learning/services/tts.dart' show playTextToSpeech;
 import 'package:arabic_learning/theme/tokens.dart' show AppMotion, AppRadius, AppSemanticColors, AppSpacing;
@@ -434,6 +436,33 @@ class _FlipCardFrontBody extends StatelessWidget {
 /// [scale] 由信息区可用宽高推导（见 [_detailScale]），小尺寸下为 1.0 保持
 /// 现状，大屏 / 展开后的大卡片上明显放大；系统 `textScaler` 会在放大后的
 /// 字号上继续叠加，不覆盖用户的无障碍文字缩放。
+/// 打开词根卡：优先用索引，索引缺失时按当前词库现场聚合。
+///
+/// 索引只在 `BKSearch.rebuild` 时重建，测试或词典刚切换的瞬间可能还没跟上；
+/// 这种时候芯片如果是死按钮，看起来就像「词根反查没了」。
+void _openRootCard(BuildContext context, WordItem word) {
+  final RootEntry? root = _resolveRoot(word);
+  if (root == null) {
+    showSnackBar(context, '该词根暂时没有可展示的同根词');
+    return;
+  }
+  showRootCardOverlay(context, root);
+}
+
+RootEntry? _resolveRoot(WordItem word) {
+  final RootEntry? indexed = RootIndex.instance.ofWord(word.id);
+  if (indexed != null) return indexed;
+  final String key = wordRoot(word);
+  if (key.length < 2) return null;
+  final RootEntry? cached = RootIndex.instance.byKey(key);
+  if (cached != null) return cached;
+  final List<WordItem> siblings = <WordItem>[
+    for (final WordItem other in AppData().wordData.words)
+      if (other.root.isNotEmpty && wordRoot(other) == key) other,
+  ];
+  return buildRootEntry(key, siblings);
+}
+
 class _FlipCardDetailBody extends StatelessWidget {
   final WordItem word;
   final List<WordMembership> memberships;
@@ -452,13 +481,12 @@ class _FlipCardDetailBody extends StatelessWidget {
         final double gapXxs = AppSpacing.xxs * scale;
         final List<Widget> morphChips = <Widget>[];
         if (word.root.isNotEmpty) {
-          final RootEntry? root = RootIndex.instance.ofWord(word.id);
           morphChips.add(_FlipCardMorphChip(
             label: "词根",
             value: word.root,
             isArabic: true,
             scale: scale,
-            onTap: root == null ? null : () => showRootCardOverlay(context, root),
+            onTap: () => _openRootCard(context, word),
           ));
         }
         if (word.pos.isNotEmpty) {
