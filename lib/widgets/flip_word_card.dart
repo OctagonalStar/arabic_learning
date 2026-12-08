@@ -23,8 +23,13 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:arabic_learning/core/date_utils.dart' show dueDayText;
 import 'package:arabic_learning/models/dict.dart' show WordItem;
+import 'package:arabic_learning/models/root.dart' show RootEntry, buildRootEntry;
+import 'package:arabic_learning/services/app_data.dart' show AppData;
 import 'package:arabic_learning/services/favorites.dart' show FavoriteStore;
 import 'package:arabic_learning/services/fsrs.dart' show FSRS;
+import 'package:arabic_learning/services/search.dart' show RootIndex, wordRoot;
+import 'package:arabic_learning/widgets/flip_root_card.dart' show showRootCardOverlay;
+import 'package:arabic_learning/widgets/overlays.dart' show showSnackBar;
 import 'package:arabic_learning/services/memberships.dart' show WordMembership, WordMembershipIndex;
 import 'package:arabic_learning/services/tts.dart' show playTextToSpeech;
 import 'package:arabic_learning/theme/tokens.dart' show AppMotion, AppRadius, AppSemanticColors, AppSpacing;
@@ -283,7 +288,7 @@ class _FlipCardSurface extends StatelessWidget {
                       fit: StackFit.expand,
                       children: [
                         body,
-                        _FlipCardMaskOverlay(masked: masked),
+                        FlipCardMaskOverlay(masked: masked),
                       ],
                     ),
                   ),
@@ -431,6 +436,33 @@ class _FlipCardFrontBody extends StatelessWidget {
 /// [scale] 由信息区可用宽高推导（见 [_detailScale]），小尺寸下为 1.0 保持
 /// 现状，大屏 / 展开后的大卡片上明显放大；系统 `textScaler` 会在放大后的
 /// 字号上继续叠加，不覆盖用户的无障碍文字缩放。
+/// 打开词根卡：优先用索引，索引缺失时按当前词库现场聚合。
+///
+/// 索引只在 `BKSearch.rebuild` 时重建，测试或词典刚切换的瞬间可能还没跟上；
+/// 这种时候芯片如果是死按钮，看起来就像「词根反查没了」。
+void _openRootCard(BuildContext context, WordItem word) {
+  final RootEntry? root = _resolveRoot(word);
+  if (root == null) {
+    showSnackBar(context, '该词根暂时没有可展示的同根词');
+    return;
+  }
+  showRootCardOverlay(context, root);
+}
+
+RootEntry? _resolveRoot(WordItem word) {
+  final RootEntry? indexed = RootIndex.instance.ofWord(word.id);
+  if (indexed != null) return indexed;
+  final String key = wordRoot(word);
+  if (key.length < 2) return null;
+  final RootEntry? cached = RootIndex.instance.byKey(key);
+  if (cached != null) return cached;
+  final List<WordItem> siblings = <WordItem>[
+    for (final WordItem other in AppData().wordData.words)
+      if (other.root.isNotEmpty && wordRoot(other) == key) other,
+  ];
+  return buildRootEntry(key, siblings);
+}
+
 class _FlipCardDetailBody extends StatelessWidget {
   final WordItem word;
   final List<WordMembership> memberships;
@@ -449,7 +481,13 @@ class _FlipCardDetailBody extends StatelessWidget {
         final double gapXxs = AppSpacing.xxs * scale;
         final List<Widget> morphChips = <Widget>[];
         if (word.root.isNotEmpty) {
-          morphChips.add(_FlipCardMorphChip(label: "词根", value: word.root, isArabic: true, scale: scale));
+          morphChips.add(_FlipCardMorphChip(
+            label: "词根",
+            value: word.root,
+            isArabic: true,
+            scale: scale,
+            onTap: () => _openRootCard(context, word),
+          ));
         }
         if (word.pos.isNotEmpty) {
           morphChips.add(_FlipCardMorphChip(label: "词性", value: _wordPosLabel(word.pos), scale: scale));
@@ -582,7 +620,7 @@ class _FlipCardDetailBody extends StatelessWidget {
   Widget _buildMemorySection(BuildContext context, double scale, double gapXs, double gapXxs) {
     final fsrs.Card? card = FSRS().cardFor(word.id);
     if (card == null) return const SizedBox.shrink();
-    return _FlipCardMemorySection(
+    return FlipCardMemorySection(
       card: card,
       log: FSRS().logFor(word.id),
       scale: scale,
@@ -686,11 +724,15 @@ class _FlipCardMorphChip extends StatelessWidget {
   final bool isArabic;
   final double scale;
 
+  /// 非空时芯片可点击（例如词根芯片打开词根卡片）。
+  final VoidCallback? onTap;
+
   const _FlipCardMorphChip({
     required this.label,
     required this.value,
     this.isArabic = false,
     this.scale = 1.0,
+    this.onTap,
   });
 
   @override
@@ -699,7 +741,7 @@ class _FlipCardMorphChip extends StatelessWidget {
     final TextTheme textTheme = Theme.of(context).textTheme;
     final double textScale = scale * _morphTextBoost;
     final TextStyle valueStyle = _scaledTextStyle(textTheme.labelLarge, textScale, color: scheme.onSurface);
-    return Container(
+    final Widget chip = Container(
       padding: EdgeInsets.symmetric(horizontal: AppSpacing.xs * scale, vertical: AppSpacing.xxs * textScale),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
@@ -710,9 +752,18 @@ class _FlipCardMorphChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: _scaledTextStyle(textTheme.labelSmall, textScale, color: scheme.onSurfaceVariant),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: _scaledTextStyle(textTheme.labelSmall, textScale, color: scheme.onSurfaceVariant),
+              ),
+              if (onTap != null) ...[
+                SizedBox(width: AppSpacing.xxs * scale),
+                Icon(Icons.open_in_new, size: 10 * scale, color: scheme.onSurfaceVariant),
+              ],
+            ],
           ),
           Text(
             value,
@@ -723,6 +774,8 @@ class _FlipCardMorphChip extends StatelessWidget {
         ],
       ),
     );
+    if (onTap == null) return chip;
+    return GestureDetector(onTap: onTap, child: chip);
   }
 }
 
@@ -735,7 +788,7 @@ class _FlipCardMorphChip extends StatelessWidget {
 /// - 难度 ≤4.5=成功色 / ≤7=警告色 / >7=错误色（越低越轻松）；
 /// - 可提取率 ≥0.9=成功色 / ≥0.7=警告色 / <0.7=错误色（0.9 为 FSRS 默认目标保持率）；
 /// - 逾期用错误色提示。均经主题扩展 [AppSemanticColors] 保证亮暗主题均可读。
-class _FlipCardMemorySection extends StatelessWidget {
+class FlipCardMemorySection extends StatelessWidget {
   final fsrs.Card card;
   final fsrs.ReviewLog? log;
   final double scale;
@@ -744,7 +797,8 @@ class _FlipCardMemorySection extends StatelessWidget {
   final double gapXs;
   final double gapXxs;
 
-  const _FlipCardMemorySection({
+  const FlipCardMemorySection({
+    super.key,
     required this.card,
     required this.log,
     required this.scale,
@@ -925,10 +979,10 @@ class _FlipCardMemorySection extends StatelessWidget {
 ///
 /// 自身不拦截点击，翻卡展开仍由外层卡片手势处理；`masked` 变化时 blur 与
 /// 文案随 [AppMotion.extraLong1] 淡入 / 淡出。
-class _FlipCardMaskOverlay extends StatelessWidget {
+class FlipCardMaskOverlay extends StatelessWidget {
   final bool masked;
 
-  const _FlipCardMaskOverlay({required this.masked});
+  const FlipCardMaskOverlay({super.key, required this.masked});
 
   @override
   Widget build(BuildContext context) {

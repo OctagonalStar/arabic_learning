@@ -154,3 +154,104 @@ class FavoriteStore {
     }
   }
 }
+
+/// 词根收藏（"rootFavoriteData" 键）。
+///
+/// 与 [FavoriteStore] 不同，收藏键是**归一化词根键**而不是词下标：根卡的
+/// 身份由词根内容决定，词库重排 / 重新导入同一份词库都不会丢收藏。
+class RootFavoriteStore {
+  static final RootFavoriteStore _instance = RootFavoriteStore._internal();
+  factory RootFavoriteStore() => _instance;
+  RootFavoriteStore._internal();
+
+  final Logger logger = Logger("RootFavorite");
+
+  static const String storageKey = "rootFavoriteData";
+  static const int dataVersion = 1;
+
+  final Set<String> _keys = <String>{};
+  final List<String> _order = <String>[];
+
+  bool init() {
+    if (!AppData().storage.containsKey(storageKey)) {
+      logger.info("未发现词根收藏数据，写入默认值");
+      _keys.clear();
+      _order.clear();
+      save();
+      return false;
+    }
+    _loadFromStorage();
+    return true;
+  }
+
+  void reload() {
+    _loadFromStorage();
+    logger.info("词根收藏数据重载完成");
+  }
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+        "version": dataVersion,
+        "order": List<String>.of(_order),
+      };
+
+  void save() {
+    AppData().storage.setString(storageKey, jsonEncode(toMap()));
+  }
+
+  bool contains(String key) => _keys.contains(key);
+
+  int get count => _keys.length;
+
+  /// 按收藏顺序返回词根键（不可变）。
+  List<String> get keys => List<String>.unmodifiable(_order);
+
+  /// 切换收藏状态，返回切换后的状态（true=已收藏）。空键直接忽略。
+  bool toggle(String key) {
+    if (key.isEmpty) return false;
+    final bool now;
+    if (_keys.contains(key)) {
+      _keys.remove(key);
+      _order.remove(key);
+      now = false;
+    } else {
+      _keys.add(key);
+      _order.add(key);
+      now = true;
+    }
+    save();
+    return now;
+  }
+
+  void remove(String key) {
+    if (!_keys.remove(key)) return;
+    _order.remove(key);
+    save();
+  }
+
+  void clear() {
+    _keys.clear();
+    _order.clear();
+    save();
+  }
+
+  void _loadFromStorage() {
+    _keys.clear();
+    _order.clear();
+    try {
+      final String? raw = AppData().storage.getString(storageKey);
+      if (raw == null || raw.isEmpty) return;
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final dynamic order = decoded["order"];
+      if (order is! List) return;
+      for (final dynamic item in order) {
+        if (item is! String || item.isEmpty) continue;
+        if (_keys.add(item)) _order.add(item);
+      }
+    } catch (e) {
+      logger.severe("词根收藏数据解析失败: $e");
+      _keys.clear();
+      _order.clear();
+    }
+  }
+}

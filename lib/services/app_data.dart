@@ -125,6 +125,12 @@ class AppData {
 
   /// 「重置词库但保留复习进度」流程中暂存的卡片（仅内存，进程内有效）。
   List<({int oldId, String identity, Card card, ReviewLog log})>? _pendingFsrsRestore;
+
+  /// 词库重置时暂存的词根卡。
+  ///
+  /// 根卡身份由词根内容（而非词下标）决定，重新导入后只要词库里还有同一
+  /// 词根就能直接放回，不需要按词形匹配。
+  List<({Card card, ReviewLog log})>? _pendingRootCards;
   
   int get wordCount => wordData.words.length;
   bool get isFirstStart => storage.getString("settingData") == null;
@@ -256,6 +262,12 @@ class AppData {
       FavoriteStore().reload();
       logger.fine("未发现收藏数据，留待首次收藏时写入");
     }
+    if(storage.containsKey(RootFavoriteStore.storageKey)) {
+      RootFavoriteStore().init(); // 词根收藏（键为归一化词根）
+    } else {
+      RootFavoriteStore().reload();
+      logger.fine("未发现词根收藏数据，留待首次收藏时写入");
+    }
     final Future<void> planFuture = PlanStore().init(); // 计划学习（配置 + 当日快照）
 
     // 汇合三路并发任务。词库解析内部已保证「解码 → 构造 → 索引重建」的串行
@@ -324,6 +336,9 @@ class AppData {
     // 本轮按计划**不改**搜索索引：索引内部持有 `Set<WordItem>` 与闭包，
     // 无法直接跨 isolate 返回，要搬必须先改成可发送的纯数据结构，另行评估。
     if(!BKSearch.isReady) BKSearch.init(wordData.words);
+    // 词库可能已被替换而搜索索引跳过重建（`init` 在已初始化时直接返回），
+    // 词根索引必须跟着词库走，这里无条件对齐一次。
+    RootIndex.instance.rebuild(wordData.words);
     WordMembershipIndex.instance.rebuild(wordData.classes);
   }
 
@@ -731,15 +746,22 @@ class AppData {
   int resetDictsPreservingFsrs() {
     final FSRS fsrs = FSRS();
     final List<({int oldId, String identity, Card card, ReviewLog log})> pending = [];
+    final List<({Card card, ReviewLog log})> pendingRoots = [];
     final int wordCount = wordData.words.length;
     for (final ({Card card, ReviewLog log}) entry in fsrs.alignedCards()) {
       final int oldId = entry.card.cardId;
+      // 词根卡不依赖词下标，直接暂存（重新导入后按词根键恢复）。
+      if (RootIndex.instance.ofCardId(oldId) != null) {
+        pendingRoots.add(entry);
+        continue;
+      }
       if (oldId < 0 || oldId >= wordCount) continue; // 越界脏卡直接丢弃
       final String identity = wordData.words[oldId].arabic.identityKey();
       if (identity.isEmpty) continue;
       pending.add((oldId: oldId, identity: identity, card: entry.card, log: entry.log));
     }
     _pendingFsrsRestore = pending;
+    _pendingRootCards = pendingRoots;
     fsrs.clearCards();
     FavoriteStore().clear(); // 收藏不按词形恢复：清空词库时一并丢弃
     // 必须用可增长的列表：重新导入时 dataFormater 会向 classes/words 追加。
@@ -780,15 +802,23 @@ class AppData {
         ),
       ));
     }
-    FSRS().setAlignedCards(restored);
+    // 词根卡：新词库里还能找到同一词根才恢复，否则丢弃。
+    final List<({Card card, ReviewLog log})> roots =
+        (_pendingRootCards ?? const <({Card card, ReviewLog log})>[])
+            .where((({Card card, ReviewLog log}) entry) =>
+                RootIndex.instance.ofCardId(entry.card.cardId) != null)
+            .toList();
+    FSRS().setAlignedCards(<({Card card, ReviewLog log})>[...restored, ...roots]);
     _pendingFsrsRestore = null;
-    logger.info("恢复复习进度: ${restored.length} 张，丢弃 $dropped 张");
+    _pendingRootCards = null;
+    logger.info("恢复复习进度: ${restored.length} 张，丢弃 $dropped 张；词根卡 ${roots.length} 张");
     return (restored: restored.length, dropped: dropped);
   }
 
   /// 放弃暂存的复习进度（清空待恢复快照）。
   void discardPendingFsrsRestore() {
     _pendingFsrsRestore = null;
+    _pendingRootCards = null;
     logger.info("已放弃待恢复的复习进度");
   }
 

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:arabic_learning/models/root.dart' show RootEntry;
 import 'package:arabic_learning/services/app_data.dart';
 import 'package:arabic_learning/services/db/fsrs_store.dart';
 import 'package:arabic_learning/services/db/fsrs_store_factory.dart';
+import 'package:arabic_learning/services/search.dart' show RootIndex;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:fsrs/fsrs.dart';
@@ -404,34 +406,147 @@ class FSRS {
     save();
   }
 
+  // ───────────────────────── 词根模式 ─────────────────────────
+
+  /// 词根模式：0 关闭 / 1 兼容 / 2 完全（见 [FSRSConfig.rootMode]）。
+  int get rootMode => _inited ? config.rootMode : 0;
+
+  /// 单词在 FSRS 中的实际卡片 id：完全模式下有词根的词一律落到根卡。
+  int _resolveCardId(int wordId) {
+    if (rootMode != 2) return wordId;
+    return RootIndex.instance.ofWord(wordId)?.cardId ?? wordId;
+  }
+
+  /// 这次复习是否该改问「词根题」：完全模式按根卡 id 反查，兼容模式按词反查。
+  RootEntry? rootForReview(int cardId) {
+    if (!_inited) return null;
+    switch (config.rootMode) {
+      case 2:
+        return RootIndex.instance.ofCardId(cardId);
+      case 1:
+        return RootIndex.instance.ofWord(cardId);
+      default:
+        return null;
+    }
+  }
+
+  /// 切换词根模式，返回是否成功。
+  ///
+  /// 完全模式不可回退：已有卡片时拒绝离开，必须先 [clearCards]（UI 需警告）。
+  bool setRootMode(int mode) {
+    if (!_inited) return false;
+    final int current = config.rootMode;
+    if (mode == current) return true;
+    if (mode < 0 || mode > 2) return false;
+    if (mode == 2 && !RootIndex.instance.hasRoots) {
+      logger.warning("词库没有词根数据，无法进入完全词根模式");
+      return false;
+    }
+    if (current == 2 && config.cards.isNotEmpty) {
+      logger.warning("完全词根模式不可回退：请先清空 FSRS 数据");
+      return false;
+    }
+    if (mode == 2) _migrateToRootCards();
+    config = config.copyWith(rootMode: mode);
+    save(immediate: true);
+    return true;
+  }
+
+  /// 把已有单词卡合并成根卡：同根取**最早到期**的一张作为根卡状态。
+  ///
+  /// 最不成熟者决定掌握度，不会把弱词埋掉；无词根的词保留原卡片。
+  void _migrateToRootCards() {
+    final List<({Card card, ReviewLog log})> entries = alignedCards();
+    final Map<int, ({Card card, ReviewLog log})> roots = <int, ({Card card, ReviewLog log})>{};
+    final List<({Card card, ReviewLog log})> kept = <({Card card, ReviewLog log})>[];
+    for (final ({Card card, ReviewLog log}) entry in entries) {
+      final RootEntry? root = RootIndex.instance.ofWord(entry.card.cardId);
+      if (root == null) {
+        kept.add(entry);
+        continue;
+      }
+      final ({Card card, ReviewLog log})? existing = roots[root.cardId];
+      if (existing == null || entry.card.due.isBefore(existing.card.due)) {
+        roots[root.cardId] = (
+          card: entry.card.copyWith(cardId: root.cardId),
+          log: ReviewLog(
+            cardId: root.cardId,
+            rating: entry.log.rating,
+            reviewDateTime: entry.log.reviewDateTime,
+            reviewDuration: entry.log.reviewDuration,
+          ),
+        );
+      }
+    }
+    setAlignedCards(<({Card card, ReviewLog log})>[...kept, ...roots.values]);
+    logger.info("词根模式迁移：${entries.length} 张单词卡 → ${kept.length} 张单词卡 + ${roots.length} 张词根卡");
+  }
+
+  /// 「已学」的词 id 集合：词根卡展开为其全部同根词。
+  Set<int> learnedWordIds() {
+    if (!_inited) return const <int>{};
+    final Set<int> ids = <int>{};
+    for (final Card card in config.cards) {
+      final RootEntry? root = RootIndex.instance.ofCardId(card.cardId);
+      if (root != null) {
+        ids.addAll(root.wordIds);
+      } else if (card.cardId >= 0) {
+        ids.add(card.cardId);
+      }
+    }
+    return ids;
+  }
+
   int willDueIn(Card card) {
     return card.due.toLocal().difference(DateTime.now()).inDays;
   }
 
   void produceCard(int wordId, {int? duration, bool? isCorrect, Rating? forceRate}) {
-    logger.fine("记录复习卡片: Id: $wordId; duration: $duration; isCorrect: $isCorrect; forceRate: $forceRate");
-    final int index = _cardIndexById[wordId] ?? -1;
+    _rateCard(_resolveCardId(wordId), duration: duration, isCorrect: isCorrect, forceRate: forceRate);
+  }
+
+  /// 按词根作答：完全模式直接评根卡；兼容模式给同根中**已在 FSRS** 的词各上一次
+  /// 相同评分（不把陌生同根词拖进牌组）。
+  void produceRootCard(RootEntry root, {int? duration, bool? isCorrect, Rating? forceRate}) {
+    switch (rootMode) {
+      case 2:
+        _rateCard(root.cardId, duration: duration, isCorrect: isCorrect, forceRate: forceRate);
+        return;
+      case 1:
+        for (final int wordId in root.wordIds) {
+          if (!_cardIndexById.containsKey(wordId)) continue;
+          _rateCard(wordId, duration: duration, isCorrect: isCorrect, forceRate: forceRate);
+        }
+        return;
+      default:
+        return;
+    }
+  }
+
+  void _rateCard(int cardId, {int? duration, bool? isCorrect, Rating? forceRate}) {
+    logger.fine("记录复习卡片: Id: $cardId; duration: $duration; isCorrect: $isCorrect; forceRate: $forceRate");
+    final int index = _cardIndexById[cardId] ?? -1;
     if(index == -1) {
       // 卡片不存在 进行添加
-      logger.fine("添加复习卡片: Id: $wordId");
+      logger.fine("添加复习卡片: Id: $cardId");
       if(config.cards.isEmpty) {
         config = config.copyWith(
           cards: [],
           reviewLogs: []
         );
       }
-      config.cards.add(Card(cardId: wordId, state: State.learning));
-      config.reviewLogs.add(ReviewLog(cardId: wordId, rating: Rating.good, reviewDateTime: DateTime.now()));
+      config.cards.add(Card(cardId: cardId, state: State.learning));
+      config.reviewLogs.add(ReviewLog(cardId: cardId, rating: Rating.good, reviewDateTime: DateTime.now()));
       // 增量维护查表：新卡片落在两个列表末尾（日志与卡片按下标对齐）。
-      _cardIndexById[wordId] = config.cards.length - 1;
-      _logIndexByCardId.putIfAbsent(wordId, () => config.reviewLogs.length - 1);
+      _cardIndexById[cardId] = config.cards.length - 1;
+      _logIndexByCardId.putIfAbsent(cardId, () => config.reviewLogs.length - 1);
       // 与 setter 的「长度兜底」保持一致，避免下次赋值时误判成列表被换掉。
       _indexedCardCount = config.cards.length;
       _indexedLogCount = config.reviewLogs.length;
     } else {
       // 卡片存在 进行复习
       if((duration == null || isCorrect == null) && forceRate == null) {
-        logger.shout("传入信息缺失: wordId: $wordId; duration: $duration; isCorrect: $isCorrect; forceRate: $forceRate");
+        logger.shout("传入信息缺失: cardId: $cardId; duration: $duration; isCorrect: $isCorrect; forceRate: $forceRate");
         return; // 避免错误信息导入
       }
       logger.fine("定位复习卡片地址: $index, 目前阶段: ${config.cards[index].step}, 难度: ${config.cards[index].difficulty}, 稳定: ${config.cards[index].stability}, 过期时间(+8): ${config.cards[index].due.toLocal()}");
@@ -514,13 +629,15 @@ class FSRS {
     // 读一次 config：未赋值时仍抛 `LateInitializationError`（与改造前一致）。
     // 索引随 config 赋值同步重建，因此这里只需查表。
     if (config.cards.isEmpty) return false;
-    return _cardIndexById.containsKey(wordId);
+    return _cardIndexById.containsKey(_resolveCardId(wordId));
   }
 
   /// 取某词的 FSRS 卡片（未初始化 / 无记录时返回 null）。
+  ///
+  /// 完全词根模式下返回的是该词词根的根卡——调用方按「词」使用即可。
   Card? cardFor(int wordId) {
     if (!_inited) return null;
-    final int? index = _cardIndexById[wordId];
+    final int? index = _cardIndexById[_resolveCardId(wordId)];
     return index == null ? null : config.cards[index];
   }
 
@@ -530,7 +647,7 @@ class FSRS {
   /// 最近一次复习；历史记录未持久化。
   ReviewLog? logFor(int wordId) {
     if (!_inited) return null;
-    final int? index = _logIndexByCardId[wordId];
+    final int? index = _logIndexByCardId[_resolveCardId(wordId)];
     return index == null ? null : config.reviewLogs[index];
   }
 
@@ -589,7 +706,7 @@ class FSRS {
     // 先读一次 config：未赋值时仍抛 `LateInitializationError`（与改造前一致）。
     final FSRSConfig cfg = config;
     // 查表取「第一条」匹配日志，与改造前 `firstWhere` 在重复 cardId 下的取值一致。
-    final int? index = _logIndexByCardId[wordId];
+    final int? index = _logIndexByCardId[_resolveCardId(wordId)];
     if (index == null || index >= cfg.reviewLogs.length) {
       logger.severe("wordID: $wordId card not found or has more than one");
       return null;
@@ -600,23 +717,26 @@ class FSRS {
   /// 统计这些词 id 上已有的复习卡片数量（用于删词前的影响提示）。
   int countCardsFor(Set<int> wordIds) {
     if (!_inited) return 0;
+    // 完全模式下多个词共用一个根卡：去重后再数，避免同根词重复计数。
+    final Set<int> resolved = <int>{for (final int id in wordIds) _resolveCardId(id)};
     if (_hasDuplicateCardIds) {
       // 脏数据（重复 cardId）：按「行」计数，与改造前 `where(...).length` 一致。
-      return config.cards.where((Card card) => wordIds.contains(card.cardId)).length;
+      return config.cards.where((Card card) => resolved.contains(card.cardId)).length;
     }
     int count = 0;
-    for (final int id in wordIds) {
+    for (final int id in resolved) {
       if (_cardIndexById.containsKey(id)) count++;
     }
     return count;
   }
 
-  /// 统计越界的复习卡片数量（`cardId` 不在 `[0, wordCount)` 内）。
+  /// 统计越界的复习卡片数量（`cardId` 不在 `[0, wordCount)` 且不是词根卡）。
   int outOfRangeCardCount(int wordCount) {
     if (!_inited) return 0;
-    return config.cards
-        .where((Card card) => card.cardId < 0 || card.cardId >= wordCount)
-        .length;
+    return config.cards.where((Card card) {
+      if (RootIndex.instance.ofCardId(card.cardId) != null) return false;
+      return card.cardId < 0 || card.cardId >= wordCount;
+    }).length;
   }
 
   /// 返回与 `reviewLogs` 对齐的卡片列表（缺失日志以默认值补齐）。
@@ -675,6 +795,11 @@ class FSRS {
     final List<({Card card, ReviewLog log})> remapped = [];
     int dropped = 0;
     for (final ({Card card, ReviewLog log}) entry in alignedCards()) {
+      // 根卡身份由词根内容决定，与词下标无关，不参与重映射。
+      if (RootIndex.instance.ofCardId(entry.card.cardId) != null) {
+        remapped.add(entry);
+        continue;
+      }
       final int? neu = oldToNew[entry.card.cardId];
       if (neu == null) {
         dropped++;
@@ -725,6 +850,12 @@ class FSRSConfig {
   /// 与学习页面的 `QuizConfig.questionSections` 相互独立。
   final List<int> reviewQuestionSections;
 
+  /// 词根模式：0 关闭 / 1 兼容 / 2 完全。
+  ///
+  /// 完全模式下 FSRS 卡片的单位从「单词」变为「词根」（无词根词除外），
+  /// 且**不可回退**：只能清空 FSRS 数据重来。
+  final int rootMode;
+
   FSRSConfig({
     bool? enabled,
     this.scheduler,
@@ -740,7 +871,8 @@ class FSRSConfig {
     bool? penalizeWrongOption,
     double? personalFactor,
     List<String>? pushCategories,
-    List<int>? reviewQuestionSections
+    List<int>? reviewQuestionSections,
+    int? rootMode
   }) :
     enabled = enabled??false,
     cards = cards??const [],
@@ -755,7 +887,8 @@ class FSRSConfig {
     penalizeWrongOption = penalizeWrongOption??false,
     personalFactor = personalFactor??1.0,
     pushCategories = pushCategories??const [],
-    reviewQuestionSections = _normalizeSections(reviewQuestionSections);
+    reviewQuestionSections = _normalizeSections(reviewQuestionSections),
+    rootMode = _normalizeRootMode(rootMode);
 
   /// 按个人系数重建调度器：只缩放 w0–w3（四档初始稳定度），
   /// 学习步长 / 上限等其余设置沿用 [base]；系数 1.0 即 FSRS 默认参数。
@@ -784,6 +917,12 @@ class FSRSConfig {
     final List<int> filtered = value.where((int type) => type >= 0 && type <= 4).toList(growable: false);
     return filtered.isEmpty ? const [2] : filtered;
   }
+
+  /// 词根模式只接受 0 / 1 / 2，脏数据一律落回「关闭」。
+  static int _normalizeRootMode(int? value) {
+    if (value == null || value < 0 || value > 2) return 0;
+    return value;
+  }
   
   Map<String, dynamic> toMap(){
     return {
@@ -801,7 +940,8 @@ class FSRSConfig {
       "penalizeWrongOption": penalizeWrongOption,
       "personalFactor": personalFactor,
       "pushCategories": pushCategories,
-      "reviewQuestionSections": reviewQuestionSections
+      "reviewQuestionSections": reviewQuestionSections,
+      "rootMode": rootMode
     };
   }
 
@@ -820,7 +960,8 @@ class FSRSConfig {
     bool? penalizeWrongOption,
     double? personalFactor,
     List<String>? pushCategories,
-    List<int>? reviewQuestionSections
+    List<int>? reviewQuestionSections,
+    int? rootMode
   }) {
     return FSRSConfig(
       enabled: enabled??this.enabled,
@@ -837,7 +978,8 @@ class FSRSConfig {
       penalizeWrongOption: penalizeWrongOption??this.penalizeWrongOption,
       personalFactor: personalFactor??this.personalFactor,
       pushCategories: pushCategories??this.pushCategories,
-      reviewQuestionSections: reviewQuestionSections??this.reviewQuestionSections
+      reviewQuestionSections: reviewQuestionSections??this.reviewQuestionSections,
+      rootMode: rootMode??this.rootMode
     );
   }
 
@@ -868,7 +1010,8 @@ class FSRSConfig {
             : List<String>.from(configData["pushCategories"]),
         reviewQuestionSections: configData["reviewQuestionSections"] == null
             ? const [2]
-            : _normalizeSections(List<int>.from(configData["reviewQuestionSections"]))
+            : _normalizeSections(List<int>.from(configData["reviewQuestionSections"])),
+        rootMode: _normalizeRootMode((configData["rootMode"] as num?)?.toInt())
       );
     }
     return FSRSConfig(enabled: false);

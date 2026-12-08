@@ -59,9 +59,11 @@ lib/
 - **全应用只有一个 provider：`Global`**（`services/global_state.dart`）。其余是手写单例
   （`AppData()`、`FSRS()`、静态 `BKSearch`）或页面局部 `ChangeNotifier`（`PKServer`、`SingleSelectionNotifier`）。
   `context.read<Global>()` 常只用于写日志（`uiLogger`）。
-- **导航不是路由表**：`MaterialApp.home` + 自适应壳 `MyHomePage`——桌面（宽 > `AppBreakpoints.mobile`）
-  用 `NavigationRail` + 纵向 `PageView` 四页（Home/Learning/Test/Setting），移动端用横向 `PageView` +
-  `NavigationBar`，共用一个 `PageController`；无命名路由、无路由包。详情页统一用
+- **导航不是路由表**：`MaterialApp.home` + 自适应壳 `MyHomePage`——所有尺寸共用一条手搓的**悬浮胶囊导航**
+  （`Positioned` 覆盖在横向 `PageView` 四页 Home/Learning/Test/Setting 之上，共用一个 `PageController`；
+  宽度 `0.8 屏宽` clamp 100..500，高度 clamp 56..72，底距 clamp 8..24，页面用同值 `Padding.bottom` 让出空间）。
+  **导航项宽度必须写在 `Button` 外层 `SizedBox` 上**：`FilledButton` 自带 `minWidth = 64`，写在内层 `Container`
+  会被夹到 64 而把整行撑溢出；无命名路由、无路由包。详情页统一用
   `lib/core/navigation.dart` 的 `pushPage` / `pushPageOn`（已持有 `NavigatorState`）/ `replacePage`，
   `MaterialPageRoute` 只在该文件内构造，转场由 `theme/page_transitions.dart` 统一提供。
 - **分层**：`screens` → `services`/`models`/`theme`/`widgets` → `core`。
@@ -70,6 +72,18 @@ lib/
   以 FSRS 卡片判定「已学」，按截止日期与课程范围算每日最低量，按组出题。范围只存「词库文件名 + 课程名」，
   不存 word id；今日进度在 `planData`（`PlanState{plan,today}`）按日快照，跨日自动重建。
   `planBlocksStreak()` 是连胜门禁的唯一判定入口，由 `Global.updateLearningStreak()` 调用。
+- **词根模式**（`models/root.dart`、`search.dart` 的 `RootIndex`、`FSRSConfig.rootMode`）：三档 0 关闭 / 1 兼容 / 2 完全，
+  仅词库含词根数据（jsonl 词库）时可启用。词根是字符串，根卡 `cardId` = `rootCardId(归一化词根)`，哈希到**负数区间**
+  （只用 2^26 以内的乘加取模，保证 Web 与原生一致），与词的非负下标不冲突，词库重排/压缩不影响根卡身份。
+  完全模式下 `isContained`/`cardFor`/`produceCard`/`getCardBirthday` 对带词根的词自动落到根卡，`learnedWordIds()`
+  把根卡展开成全部同根词，计划与推送的已学判定统一走它；启用完全模式会把同根词卡合并成一张根卡（取**最早到期**者，
+  保守估计掌握度）且**不可回退**，只能「重置并停用」清空 FSRS。兼容模式答词根题时只给**已在 FSRS** 的同根词同步评分。
+  `AppData.resetDictsPreservingFsrs` 跨重置保留根卡。词根收藏单独存 `rootFavoriteData`（`Set<String>` 词根键）。
+  词根卡/词根题在 `widgets/flip_root_card.dart`、`screens/learning/fsrs/fsrs_root_review_card_page.dart`
+  （词根卡是**单面**的：词根字母 + 释义 + 同根词列表，不翻面、词根字母不发音），
+  总览页在 `screens/learning/roots/root_overview_page.dart`。词根识别在 `search.dart` 的 `ArabicStemmer`：
+  词尾 shadda 补回第三母、词中 shadda 视为派生重叠不复制，补 `تفاعيل`/`فعال`/`مفعل` 词式，剥定冠词后再过一遍词式库；
+  提取结果不足 3 字母或只有 1 个字母时视为无词根，`RootIndex` 不建根卡。
 - **模型管理**（`screens/setting/model_management_page.dart`、`services/model_manager.dart`）：目录集中在
   `core/statics.dart`（`StaticsVar.ttsModels`/`asrModels`/`dictRepos`，`id` 同时是解压目录名与发布包名
   `<id>.tar.bz2`）。首选 TTS/ASR 存在 `AudioConfig.preferredModelId`/`preferredAsrModelId`（空串即默认）。
@@ -120,7 +134,8 @@ lib/
 - `lib/package_replacement/storage.dart` 里有一个**同名自定义 `SharedPreferences` 包装类**（不是插件）：
   Web 走 idb_shim IndexedDB（失败回退 shared_preferences），其余平台走 shared_preferences。**导入这个包装类。**
 - **备份契约**：只有 `usedKeys` 里的键（`settingData`、`wordData`、`fsrsData`、`readingData`、`synonymData`、
-  `favoriteData`、`planData`、`pushSessionData`、`learningSessionData`、`recitationData`、`recitationTextData`）
+  `favoriteData`、`rootFavoriteData`、`planData`、`pushSessionData`、`learningSessionData`、`recitationData`、
+  `recitationTextData`）
   会被 WebDAV/本地导出保存与恢复。**新增顶层存储键必须注册进 `usedKeys`**，否则会被静默丢弃。
 - 设置一律 `AppData().config = AppData().config.copyWith(...)` 再 `Global.updateSetting()`（落盘 + `notifyListeners`），
   不是 provider 状态；恢复数据后调用 `Global.conveySetting()` 重建 `Config`。
