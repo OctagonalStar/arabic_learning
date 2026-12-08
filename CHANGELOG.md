@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## V1.2.3 - 2026 - 12 - 08 - (102003)
 
 ### Improvement
 
