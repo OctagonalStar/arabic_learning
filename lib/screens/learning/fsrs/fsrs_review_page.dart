@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:material_ui/material_ui.dart' hide Card;
 
 import 'package:arabic_learning/core/statics.dart';
+import 'package:arabic_learning/models/root.dart' show RootEntry;
 import 'package:arabic_learning/screens/learning/fsrs/fsrs_review_card_page.dart' show FSRSReviewCardPage;
+import 'package:arabic_learning/screens/learning/fsrs/fsrs_root_review_card_page.dart' show FSRSRootReviewCardPage;
 import 'package:arabic_learning/screens/learning/fsrs/fsrs_setting_page.dart' show ForeFSRSSettingPage;
 import 'package:arabic_learning/services/fsrs.dart';
 import 'package:arabic_learning/theme/tokens.dart' show AppMotion;
@@ -138,6 +140,22 @@ class _MainFSRSPageState extends State<MainFSRSPage> {
             if (wordID == null) {
               return Center(
                 child: TextContainer(text: "当前没有可复习的单词\n可以先去[学习推送]里加些新词"),
+              );
+            }
+            // 词根模式下到期卡片可能代表一个词根：改用词根题，否则沿用单词题。
+            final RootEntry? root = widget.fsrs.rootForReview(wordID);
+            if (root != null) {
+              return FSRSRootReviewCardPage(
+                key: ValueKey('root-review-$index-${root.key}'),
+                root: root,
+                cardId: wordID,
+                fsrs: widget.fsrs,
+                rnd: sharedRnd,
+                onNext: _nextPage,
+                onReviewed: (_) {
+                  if(_refreshProgress != null) {
+                    return _refreshProgress!((){});
+                  }},
               );
             }
             return FSRSReviewCardPage(

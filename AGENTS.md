@@ -70,6 +70,15 @@ lib/
   以 FSRS 卡片判定「已学」，按截止日期与课程范围算每日最低量，按组出题。范围只存「词库文件名 + 课程名」，
   不存 word id；今日进度在 `planData`（`PlanState{plan,today}`）按日快照，跨日自动重建。
   `planBlocksStreak()` 是连胜门禁的唯一判定入口，由 `Global.updateLearningStreak()` 调用。
+- **词根模式**（`models/root.dart`、`search.dart` 的 `RootIndex`、`FSRSConfig.rootMode`）：三档 0 关闭 / 1 兼容 / 2 完全，
+  仅词库含词根数据（jsonl 词库）时可启用。词根是字符串，根卡 `cardId` = `rootCardId(归一化词根)`，哈希到**负数区间**
+  （只用 2^26 以内的乘加取模，保证 Web 与原生一致），与词的非负下标不冲突，词库重排/压缩不影响根卡身份。
+  完全模式下 `isContained`/`cardFor`/`produceCard`/`getCardBirthday` 对带词根的词自动落到根卡，`learnedWordIds()`
+  把根卡展开成全部同根词，计划与推送的已学判定统一走它；启用完全模式会把同根词卡合并成一张根卡（取**最早到期**者，
+  保守估计掌握度）且**不可回退**，只能「重置并停用」清空 FSRS。兼容模式答词根题时只给**已在 FSRS** 的同根词同步评分。
+  `AppData.resetDictsPreservingFsrs` 跨重置保留根卡。词根收藏单独存 `rootFavoriteData`（`Set<String>` 词根键）。
+  词根卡/词根题在 `widgets/flip_root_card.dart`、`screens/learning/fsrs/fsrs_root_review_card_page.dart`，
+  总览页在 `screens/learning/roots/root_overview_page.dart`。
 - **模型管理**（`screens/setting/model_management_page.dart`、`services/model_manager.dart`）：目录集中在
   `core/statics.dart`（`StaticsVar.ttsModels`/`asrModels`/`dictRepos`，`id` 同时是解压目录名与发布包名
   `<id>.tar.bz2`）。首选 TTS/ASR 存在 `AudioConfig.preferredModelId`/`preferredAsrModelId`（空串即默认）。
@@ -120,7 +129,8 @@ lib/
 - `lib/package_replacement/storage.dart` 里有一个**同名自定义 `SharedPreferences` 包装类**（不是插件）：
   Web 走 idb_shim IndexedDB（失败回退 shared_preferences），其余平台走 shared_preferences。**导入这个包装类。**
 - **备份契约**：只有 `usedKeys` 里的键（`settingData`、`wordData`、`fsrsData`、`readingData`、`synonymData`、
-  `favoriteData`、`planData`、`pushSessionData`、`learningSessionData`、`recitationData`、`recitationTextData`）
+  `favoriteData`、`rootFavoriteData`、`planData`、`pushSessionData`、`learningSessionData`、`recitationData`、
+  `recitationTextData`）
   会被 WebDAV/本地导出保存与恢复。**新增顶层存储键必须注册进 `usedKeys`**，否则会被静默丢弃。
 - 设置一律 `AppData().config = AppData().config.copyWith(...)` 再 `Global.updateSetting()`（落盘 + `notifyListeners`），
   不是 provider 状态；恢复数据后调用 `Global.conveySetting()` 重建 `Config`。

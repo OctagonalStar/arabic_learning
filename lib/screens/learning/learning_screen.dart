@@ -16,6 +16,7 @@ import 'package:arabic_learning/services/app_data.dart';
 import 'package:arabic_learning/services/learning_session.dart'
     show LearningSessionCheckpoint, LearningSessionStore;
 import 'package:arabic_learning/services/push_session.dart';
+import 'package:arabic_learning/services/search.dart' show RootIndex;
 import 'package:arabic_learning/screens/learning/favorites_page.dart'
     show FavoritesPage;
 import 'package:arabic_learning/screens/learning/fsrs_screens.dart'
@@ -23,6 +24,8 @@ import 'package:arabic_learning/screens/learning/fsrs_screens.dart'
 import 'package:arabic_learning/screens/learning/learning_pages_build.dart';
 import 'package:arabic_learning/screens/learning/plan/plan_entry_card.dart'
     show PlanEntryCard;
+import 'package:arabic_learning/screens/learning/roots/root_overview_page.dart'
+    show RootOverviewPage;
 import 'package:arabic_learning/screens/setting/dict_manage_page.dart'
     show DictManagePage;
 import 'package:arabic_learning/core/navigation.dart';
@@ -87,6 +90,9 @@ class LearningPage extends StatelessWidget {
           onPush: () => _openPush(context),
           onOverview: () => pushPage(context, const WordCardOverViewPage()),
           onFavorites: () => pushPage(context, const FavoritesPage()),
+          onRoots: RootIndex.instance.hasRoots
+              ? () => pushPage(context, const RootOverviewPage())
+              : null,
         );
 
         return Center(
@@ -245,12 +251,16 @@ class _MoreCard extends StatelessWidget {
     required this.onPush,
     required this.onOverview,
     required this.onFavorites,
+    this.onRoots,
   });
 
   final bool showPush;
   final VoidCallback onPush;
   final VoidCallback onOverview;
   final VoidCallback onFavorites;
+
+  /// 词根总览入口；词库无词根数据时为 null（隐藏入口）。
+  final VoidCallback? onRoots;
 
   @override
   Widget build(BuildContext context) {
@@ -271,6 +281,14 @@ class _MoreCard extends StatelessWidget {
         trailing: const Icon(Icons.chevron_right),
         onTap: onOverview,
       ),
+      if (onRoots != null)
+        ListTile(
+          leading: const Icon(Icons.account_tree_outlined),
+          title: const Text('词根总览'),
+          subtitle: const Text('按三母/四母词根浏览与复习'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: onRoots,
+        ),
       ListTile(
         leading: const Icon(Icons.star_outline),
         title: const Text('收藏单词'),

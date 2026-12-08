@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:arabic_learning/core/extensions.dart' show StringExtensions;
 import 'package:arabic_learning/models/dict.dart' show WordItem;
+import 'package:arabic_learning/models/root.dart' show RootEntry, buildRootEntry;
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:logging/logging.dart';
 
@@ -809,6 +810,7 @@ class BKSearch {
     logger.info("正在构建搜索索引，词库大小: ${allWords.length}...");
     _optimizer.build(allWords);
     _lookupIndex = VocabularyLookupIndex.build(allWords, _optimizer);
+    RootIndex.instance.rebuild(allWords);
     _isInitialized = true;
     logger.info("搜索索引构建完成");
   }
@@ -877,4 +879,70 @@ class BKSearch {
 
   /// 检查是否已经准备好
   static bool get isReady => _isInitialized;
+}
+
+/// 词根索引：把带词根数据的词按归一化词根聚合，供词根模式（复习 / 总览 /
+/// 收藏）使用。
+///
+/// 只收录 [WordItem.root] 非空的词——无词根词的「词根」是从词形猜的，
+/// 拿它聚合会把不相关的词绑到同一张根卡上。
+class RootIndex {
+  RootIndex._();
+
+  static final RootIndex instance = RootIndex._();
+
+  final Map<String, RootEntry> _byKey = <String, RootEntry>{};
+  final Map<int, RootEntry> _byWordId = <int, RootEntry>{};
+  final Map<int, RootEntry> _byCardId = <int, RootEntry>{};
+  List<RootEntry> _entries = const <RootEntry>[];
+
+  /// 全部词根，按同根词数量降序（词多的词根更值得先学）。
+  List<RootEntry> get entries => _entries;
+
+  bool get hasRoots => _entries.isNotEmpty;
+
+  /// 重建索引。词库任何变动都要经过这里（[BKSearch.rebuild] 已代调）。
+  void rebuild(List<WordItem> words) {
+    _byKey.clear();
+    _byWordId.clear();
+    _byCardId.clear();
+    final Map<String, List<WordItem>> grouped = <String, List<WordItem>>{};
+    for (final WordItem word in words) {
+      if (word.root.isEmpty) continue;
+      final String key = wordRoot(word);
+      if (key.isEmpty) continue;
+      grouped.putIfAbsent(key, () => <WordItem>[]).add(word);
+    }
+    final List<RootEntry> entries = <RootEntry>[];
+    grouped.forEach((String key, List<WordItem> group) {
+      final RootEntry? entry = buildRootEntry(key, group);
+      if (entry == null) return;
+      entries.add(entry);
+      for (final int wordId in entry.wordIds) {
+        _byWordId[wordId] = entry;
+      }
+      // 52 位哈希碰撞概率可忽略；真撞了以先出现者为准，不能让一张根卡对应两套词。
+      _byCardId.putIfAbsent(entry.cardId, () => entry);
+      _byKey[key] = entry;
+    });
+    entries.sort((RootEntry a, RootEntry b) {
+      final int byCount = b.words.length.compareTo(a.words.length);
+      if (byCount != 0) return byCount;
+      return a.display.compareTo(b.display);
+    });
+    _entries = List<RootEntry>.unmodifiable(entries);
+  }
+
+  RootEntry? ofWord(int wordId) => _byWordId[wordId];
+
+  RootEntry? ofCardId(int cardId) => _byCardId[cardId];
+
+  RootEntry? byKey(String key) => _byKey[key];
+
+  void clear() {
+    _byKey.clear();
+    _byWordId.clear();
+    _byCardId.clear();
+    _entries = const <RootEntry>[];
+  }
 }

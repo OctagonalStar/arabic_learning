@@ -5,10 +5,13 @@
 
 import 'dart:math';
 
+import 'package:arabic_learning/core/navigation.dart' show pushPage;
 import 'package:arabic_learning/models/dict.dart' show WordItem;
+import 'package:arabic_learning/screens/learning/roots/root_overview_page.dart' show RootOverviewPage;
 import 'package:arabic_learning/services/app_data.dart' show AppData;
-import 'package:arabic_learning/services/favorites.dart' show FavoriteStore;
+import 'package:arabic_learning/services/favorites.dart' show FavoriteStore, RootFavoriteStore;
 import 'package:arabic_learning/services/global_state.dart' show Global;
+import 'package:arabic_learning/services/search.dart' show RootIndex;
 import 'package:arabic_learning/theme/tokens.dart' show AppSpacing;
 import 'package:arabic_learning/widgets/flip_word_card.dart' show FlipWordCard;
 import 'package:arabic_learning/widgets/kit.dart' show Button;
@@ -50,6 +53,18 @@ class _FavoritesPageState extends State<FavoritesPage> {
         top: false,
         child: Column(
           children: [
+            if (RootIndex.instance.hasRoots)
+              Card(
+                margin: const EdgeInsets.fromLTRB(AppSpacing.sm, AppSpacing.xs, AppSpacing.sm, 0),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: const Icon(Icons.account_tree_outlined),
+                  title: const Text('收藏词根'),
+                  subtitle: Text('${RootFavoriteStore().count} 个词根'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => pushPage(context, const RootOverviewPage(onlyFavorites: true)),
+                ),
+              ),
             Expanded(
               child: favorites.isEmpty
                 ? const Center(child: EmptyHintCard("暂无收藏单词"))

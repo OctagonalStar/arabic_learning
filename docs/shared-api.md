@@ -53,6 +53,9 @@ screens/  →  services/  models/  theme/  widgets/
 | `ListeningQuestion` | `questions.dart` | 听力题（含播放与重播）。 |
 | `TestItem` | `questions.dart` | 题面公共外壳（题干 + 提示文本）。 |
 | `FlipWordCard` | `flip_word_card.dart` | 翻卡单词卡片（正/反面、发音、收藏、释义遮挡、FSRS 记忆态）。列表、复习、详解浮层都用它。 |
+| `FlipRootCard` | `flip_root_card.dart` | 翻卡词根卡：正面词根字母 + 词根释义，背面 FSRS 记忆态 + 同根词列表（点条目开单词卡）、词根收藏。 |
+| `RootCardQuestion` | `flip_root_card.dart` | 词根自评题：词根卡 + 评级按钮（`SelfRatingQuestion` 的词根版）。 |
+| `FlipCardMemorySection` / `FlipCardMaskOverlay` | `flip_word_card.dart` | 卡片背面的 FSRS 记忆态区块 / 释义遮挡层；词根卡复用同一套视觉。 |
 | `WordCardInfoRow` / `WordCardArabicButton` | `flip_word_card.dart` | 卡片内的双栏信息行 / 顶部阿语发音按钮。 |
 | `ReviewForecastChart` | `review_forecast_chart.dart` | 未来复习量折线图（`Card.outlined`，7/14/30/60 天切换）；`width` 可空（撑满），`height` 默认 220。 |
 | `QuestionChainListView` | `question_chain_editor.dart` | 题型序号链展示（长按拖动排序、可删除）。 |
@@ -79,6 +82,7 @@ screens/  →  services/  models/  theme/  widgets/
 | `showSnackBar(context, msg, {duration})` | `overlays.dart` | 底部瞬时提示。 |
 | `viewAnswer(context, word, {chosenWrong})` | `overlays.dart` | 详解弹窗；`chosenWrong` 非空时展示同义/不同标记区。 |
 | `showWordCardOverlay(context, word)` | `overlays.dart` | 长按选项弹出的单词卡片浮层（点遮罩关闭）。 |
+| `showRootCardOverlay(context, root)` | `flip_root_card.dart` | 词根卡浮层（单词卡「词根」芯片、词根题「详解」共用）。 |
 | `showEmptyDictDialog(context, {onImport})` | `empty_dict_dialog.dart` | 词库为空时的引导弹窗。 |
 | `showUpdateSheet(context)` | `update_sheet.dart` | **应用内更新的唯一提示入口**；返回 `UpdateSheetResult.download` 表示要打开下载页。 |
 
@@ -133,7 +137,8 @@ screens/  →  services/  models/  theme/  widgets/
 | 符号 | 文件 | 说明 |
 | --- | --- | --- |
 | `Config` + `DebugConfig` / `RegularConfig` / `AudioConfig` / `LearningConfig` / `QuizConfig` / `SyncConfig` / `SyncAccountConfig` | `config.dart` | 全部设置项；用 `copyWith` 改，经 `AppData().config = ...` + `Global.updateSetting()` 落盘。 |
-| `DictData` / `SourceItem` / `ClassItem` / `WordItem` | `dict.dart` | 词库、词库来源、课程、单词。`WordItem.id` 是数组下标，见 AGENTS.md 的 word-ID 契约。 |
+| `DictData` / `SourceItem` / `ClassItem` / `WordItem` | `dict.dart` | 词库、词库来源、课程、单词。`WordItem.id` 是数组下标，见 AGENTS.md 的 word-ID 契约。`WordItem.root` 是 jsonl 词库自带的词根字母。 |
+| `RootEntry` / `rootCardId` / `deriveRootMeaning` / `simplestFirst` / `buildRootEntry` | `root.dart` | 同根词聚合视图、根卡 id（负数哈希，跨平台/跨词库重排稳定）、词根释义推导（最简词形 + 公共义项）。 |
 | `PlanScopeRef` / `PlanChain` / `StudyPlan` / `PlanDayProgress` / `PlanState` | `plan.dart` | 计划学习的全部持久化结构。 |
 | `ReadingData` / `ClassSelection` / `ReadingUnit` / `ReadingQuestion` | `reading.dart` | 阅读测试数据。 |
 | `RecitationWord` / `RecitationSentence` / `RecitationTextUnit` / `RecitationTextData` | `recitation_text.dart` | 课文库；`RecitationTextUnit.buildFromMap` 是宽松解析入口。 |
@@ -145,9 +150,11 @@ screens/  →  services/  models/  theme/  widgets/
 | --- | --- | --- |
 | `Global`（`ChangeNotifier`，唯一 app 级 provider） | `global_state.dart` | 初始化编排、主题、设置持久化、`conveySetting()`、`reloadStoredData()`、`updateLearningStreak()`、`uiLogger`。`context.read<Global>()`。 |
 | `AppData()` | `app_data.dart` | 词库/配置/TTS 的单例门面：`init()`、`config`、`wordData`、`importDictData`、`compactUnreferencedWords`、`resetDictsPreservingFsrs`、`deleteDictSource`、`loadTTS`/`resetTTS`、`storage`。 |
-| `FSRS()` | `fsrs.dart` | 调度核心：`initAsync`、`produceCard`、`cardFor`、`isContained`、`getWillDueCount`、`getOverdueCount`、`getForecastCounts`、`remapWordIds`、`save/flush`。`FSRSConfig` 存参数。 |
+| `FSRS()` | `fsrs.dart` | 调度核心：`initAsync`、`produceCard`、`cardFor`、`isContained`、`getWillDueCount`、`getOverdueCount`、`getForecastCounts`、`remapWordIds`、`save/flush`。`FSRSConfig` 存参数。词根模式另加 `rootMode`、`setRootMode`、`rootForReview`、`produceRootCard`、`learnedWordIds`。 |
 | `BKSearch` | `search.dart` | 静态词库检索：`init` / `rebuild` / `lookup` / `search` / `searchWithTiers`。另有 `ArabicStemmer`、`VocabularyLookupIndex`、`wordsForRoot`。 |
-| `FavoriteStore()` | `favorites.dart` | 收藏（`Set<int>`）：`toggle`、`contains`、`removeAll`、`remap`、`clear`。 |
+| `RootIndex` | `search.dart` | 词根索引：`rebuild`（随 `BKSearch.rebuild` 自动刷新）、`entries`、`ofWord`、`ofCardId`、`byKey`、`hasRoots`。 |
+| `FavoriteStore()` | `favorites.dart` | 收藏单词（`Set<int>`）：`toggle`、`contains`、`removeAll`、`remap`、`clear`。 |
+| `RootFavoriteStore()` | `favorites.dart` | 收藏词根（`Set<String>` 归一化词根键），存储键 `rootFavoriteData`。 |
 | `SynonymStore()` | `synonyms.dart` | 同义/不同标记：`areSynonyms`、`isSynonymWord`、`markSynonym`、`markDistinct`、`synonymGroups()`。 |
 | `PlanStore()` / `plan_scheduler.dart` 顶层函数 | `plan_store.dart`、`plan_scheduler.dart` | 计划的读写与推算：`evaluateNow`、`computeDailyMin`、`nextGroupWords`、`planBlocksStreak`、`extendPlanDeadline`、`resolveScopeWords`。 |
 | `LearningSessionStore` / `LearningSessionCheckpoint` | `learning_session.dart` | 常规学习断点（`load`/`save`/`clear`）。 |
@@ -183,6 +190,8 @@ screens/  →  services/  models/  theme/  widgets/
 | 读/改设置 | `AppData().config.copyWith(...)` → `Global.updateSetting()` |
 | 读/改词库 | `AppData().wordData`；改完 `persistWordDataDeferred()`，新增/导入词库后再 `BKSearch.rebuild` |
 | 新增持久化键 | 必须加进 `SharedPreferences.usedKeys` |
+| 同根词 / 词根卡 | `RootIndex.instance`；根卡题用 `FSRSRootReviewCardPage` 的 `buildRootOptions` |
+| 词根卡长什么样 | `FlipRootCard`（不要在页面里自绘） |
 
 ## 不要做
 

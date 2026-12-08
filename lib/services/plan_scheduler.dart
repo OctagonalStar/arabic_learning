@@ -7,7 +7,6 @@ import 'dart:async' show unawaited;
 import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:fsrs/fsrs.dart' show Card;
 import 'package:logging/logging.dart';
 
 import 'package:arabic_learning/core/extensions.dart' show StringExtensions;
@@ -107,10 +106,8 @@ List<WordItem> unlearnedScopeWords(
 ///
 /// 先建集合再过滤，避免 `isContained` 的线性查找在大词库下退化成
 /// `O(范围内词数 × 卡片数)`（每答一题都会被连胜门禁调用）。
-Set<int> _learnedCardIds(FSRS fsrs) {
-  if (!fsrs.inited) return const <int>{};
-  return <int>{for (final Card card in fsrs.config.cards) card.cardId};
-}
+/// 完全词根模式下根卡会展开为它的全部同根词。
+Set<int> _learnedCardIds(FSRS fsrs) => fsrs.learnedWordIds();
 
 /// 每日最低量：
 /// - 剩余 <= 0 时为 0；

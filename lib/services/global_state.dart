@@ -10,7 +10,7 @@ import 'package:arabic_learning/models/dict.dart' show DictData;
 import 'package:arabic_learning/models/reading.dart' show ReadingData;
 import 'package:arabic_learning/models/recitation_text.dart' show RecitationTextData;
 import 'package:arabic_learning/services/app_data.dart' show AppData;
-import 'package:arabic_learning/services/favorites.dart' show FavoriteStore;
+import 'package:arabic_learning/services/favorites.dart' show FavoriteStore, RootFavoriteStore;
 import 'package:arabic_learning/services/fsrs.dart' show FSRS;
 import 'package:arabic_learning/services/memberships.dart' show WordMembershipIndex;
 import 'package:arabic_learning/services/plan_scheduler.dart' show planBlocksStreak;
@@ -211,6 +211,7 @@ class Global with ChangeNotifier {
 
       SynonymStore().reload();
       FavoriteStore().reload();
+      RootFavoriteStore().reload();
       RecitationStore().reload();
       // 备份恢复后需按新数据重建配置（补齐既有缺口）。
       // SQLite 后端在 recovery 阶段已把 fsrsData 灌回库，这里 reload 只是再对齐一次内存副本。

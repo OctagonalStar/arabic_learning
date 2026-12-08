@@ -13,6 +13,7 @@ import 'package:arabic_learning/screens/learning/fsrs/fsrs_calibration_page.dart
 import 'package:arabic_learning/screens/learning/fsrs/fsrs_review_page.dart' show MainFSRSPage;
 import 'package:arabic_learning/services/app_data.dart';
 import 'package:arabic_learning/services/fsrs.dart';
+import 'package:arabic_learning/services/search.dart' show RootIndex;
 import 'package:arabic_learning/services/words.dart';
 import 'package:arabic_learning/theme/tokens.dart' show AppRadius, AppSpacing;
 import 'package:arabic_learning/widgets/kit.dart' show Button, CategoryFilter, SelectChip, SettingItem, SettingRow;
@@ -209,6 +210,77 @@ class ForeFSRSSettingPage extends StatelessWidget {
                               });
                             },
                           ),
+                        ),
+                      ],
+                    ),
+
+                    // 词根模式：关闭 / 兼容 / 完全（完全不可回退）
+                    SettingItem(
+                      title: "词根模式",
+                      padding: _rowPadding,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              "把三母/四母词根作为记忆单位。兼容模式只把复习题换成词根题，评分同步给已加入学习的同根词；"
+                              "完全模式用词根卡片替代带词根的单词卡片（不可回退）。",
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                height: 1.4,
+                              ),
+                            ),
+                            if (!RootIndex.instance.hasRoots) ...[
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                "当前词库没有词根数据（仅 jsonl 词库提供），无法启用词根模式。",
+                                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.xs),
+                            Wrap(
+                              spacing: 6.0,
+                              runSpacing: 6.0,
+                              children: List<Widget>.generate(3, (int index) {
+                                const List<String> labels = ["关闭", "兼容", "完全"];
+                                final bool selected = fsrs.config.rootMode == index;
+                                return SelectChip(
+                                  label: labels[index],
+                                  selected: selected,
+                                  onSelected: (bool value) {
+                                    if (!value || selected) return;
+                                    if (!RootIndex.instance.hasRoots) {
+                                      alert(context, "当前词库没有词根数据，无法启用词根模式");
+                                      return;
+                                    }
+                                    if (index == 2) {
+                                      alert(
+                                        context,
+                                        "完全模式会把词根作为新的记忆单位：所有带词根的单词卡片会被合并成词根卡片，"
+                                        "并按同根词中最早到期的那张计算掌握度。\n\n"
+                                        "此操作不可回退，之后只能通过「重置并停用」清空 FSRS 数据重来。",
+                                        destructive: true,
+                                        confirmLabel: "确认启用",
+                                        onConfirmed: () {
+                                          if (!fsrs.setRootMode(2)) {
+                                            alert(context, "启用失败：请确认词库含词根数据后重试");
+                                            return;
+                                          }
+                                          setState(() {});
+                                        },
+                                      );
+                                      return;
+                                    }
+                                    if (!fsrs.setRootMode(index)) {
+                                      alert(context, "完全模式下已有词根卡片，需先「重置并停用」清空 FSRS 数据才能退出");
+                                      return;
+                                    }
+                                    setState(() {});
+                                  },
+                                );
+                              }),
+                            ),
+                          ],
                         ),
                       ],
                     ),

@@ -10,6 +10,7 @@ import 'package:arabic_learning/models/dict.dart';
 import 'package:arabic_learning/screens/setting/dict_manage_page.dart';
 import 'package:arabic_learning/services/app_data.dart';
 import 'package:arabic_learning/services/fsrs.dart';
+import 'package:arabic_learning/services/search.dart' show RootIndex;
 import 'package:arabic_learning/services/tts.dart';
 import 'package:arabic_learning/services/words.dart' show getStrokeDays;
 import 'package:arabic_learning/theme/tokens.dart' show AppSpacing;
@@ -37,6 +38,11 @@ class HomePage extends StatelessWidget {
     final bool enabled = fsrs.config.enabled;
     final bool todayDone = appData.config.learning.lastDate == daysSinceEpoch();
     final int overdue = enabled ? fsrs.getOverdueCount() : 0;
+    // 完全模式下已学量以词根卡片为口径，其余模式仍按单词卡片统计。
+    final bool rootModeFull = enabled && fsrs.config.rootMode == 2 && RootIndex.instance.hasRoots;
+    final int learnedRootCount = rootModeFull
+        ? fsrs.config.cards.where((card) => RootIndex.instance.ofCardId(card.cardId) != null).length
+        : 0;
     final ColorScheme scheme = Theme.of(context).colorScheme;
 
     final Widget stats = _StatsGrid(
@@ -56,15 +62,18 @@ class HomePage extends StatelessWidget {
           ),
         ),
         StatCard(
-          label: '已学词汇',
-          value: enabled ? fsrs.config.cards.length.toString() : '未启用',
+          label: rootModeFull ? '已学词根' : '已学词汇',
+          value: enabled ? (rootModeFull ? learnedRootCount : fsrs.config.cards.length).toString() : '未启用',
         ),
         StatCard(
           label: '规律性学习',
           value: enabled ? '$overdue个已逾期' : '未启用',
           valueColor: overdue > 0 ? scheme.error : null,
         ),
-        StatCard(label: '单词总数', value: appData.wordCount.toString()),
+        StatCard(
+          label: rootModeFull ? '词根总数' : '单词总数',
+          value: (rootModeFull ? RootIndex.instance.entries.length : appData.wordCount).toString(),
+        ),
       ],
     );
 
