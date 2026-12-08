@@ -345,6 +345,39 @@ class _MyHomePageState extends State<MyHomePage> {
                       duration: AppMotion.medium, 
                       curve: AppMotion.standardCurve,
                       builder: (context, value, child) {
+                        // 过渡进度归一化到 0..1，宽度/内边距/标签显隐都写成它的连续函数：
+                        // 首帧与末帧不会跳变（旧写法在 t=0 会让源项突然变宽 5%）。
+                        final int? from = tempFrom;
+                        final int? to = tempDes;
+                        final bool moving = from != null && to != null && from != to;
+                        final double progress = moving ? ((value - from) / (to - from)).clamp(0.0, 1.0) : 0.0;
+                        const double selectedShare = 0.35;
+                        const double normalShare = 0.20;
+                        const double selectedPad = 20.0;
+                        const double normalPad = 10.0;
+
+                        double itemWidth(int i) {
+                          if (!moving) return width * (i == _index ? selectedShare : normalShare);
+                          if (i == from) return width * (selectedShare + (normalShare - selectedShare) * progress);
+                          if (i == to) return width * (normalShare + (selectedShare - normalShare) * progress);
+                          return width * normalShare;
+                        }
+
+                        double itemPadding(int i) {
+                          if (!moving) return i == _index ? selectedPad : normalPad;
+                          if (i == from) return selectedPad + (normalPad - selectedPad) * progress;
+                          if (i == to) return normalPad + (selectedPad - normalPad) * progress;
+                          return normalPad;
+                        }
+
+                        // 目标项先亮标签、源项后收标签，中间短暂同现，避免文字硬切。
+                        bool showLabel(int i) {
+                          if (!moving) return i == _index;
+                          if (i == to) return progress > 0.2;
+                          if (i == from) return progress < 0.5;
+                          return false;
+                        }
+
                         return Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
@@ -353,14 +386,7 @@ class _MyHomePageState extends State<MyHomePage> {
                                 // 宽度必须落在 Button 外层：FilledButton 自带 64dp 最小宽度，
                                 // 只在内层 Container 上设宽度会被该下限撑破（360dp 屏溢出）。
                                 // 高度固定为 48dp 触控下限，矮窗口下也不会缩到不可点。
-                                width: width
-                                        * (i == _index ? 0.35 : 0.20)
-                                        * (tempFrom == i
-                                          ? (2 - 1 * ((tempFrom! - value)/(tempFrom! - tempDes!)))
-                                          : tempDes == i
-                                            ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!)))
-                                            : 1
-                                        ),
+                                width: itemWidth(i),
                                 height: navBarHeight - 8,
                                 child: Tooltip(
                                   message: _navItems[i].label,
@@ -377,7 +403,7 @@ class _MyHomePageState extends State<MyHomePage> {
                                         borderRadius: BorderRadius.all(Radius.circular(50.0)),
                                         color: i == _index ? Theme.of(context).colorScheme.onPrimary : null
                                       ),
-                                      padding: EdgeInsets.symmetric(vertical: navBarHeight * 0.015, horizontal: i == _index ? tempDes == i ? (0.5 + 0.5 * ((tempFrom! - value)/(tempFrom! - tempDes!))) * 20.0: 20.0 : 10.0),
+                                      padding: EdgeInsets.symmetric(vertical: navBarHeight * 0.015, horizontal: itemPadding(i)),
                                       child: Row(
                                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                                         children: [
@@ -385,7 +411,7 @@ class _MyHomePageState extends State<MyHomePage> {
                                             i == _index ? _navItems[i].selectedIcon : _navItems[i].icon,
                                             size: width * 0.07
                                           ),
-                                          if((i == _index && tempDes == null) || (tempDes == i && (tempDes! - value).abs() < 0.8) || (i == tempFrom && (tempDes! - value).abs() > 0.5) )
+                                          if(showLabel(i))
                                             Expanded(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_navItems[i].label, style: Theme.of(context).textTheme.headlineSmall, overflow: TextOverflow.fade)))
                                         ],
                                       ),
