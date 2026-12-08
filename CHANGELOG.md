@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- 新增了词根复习模式
+
+### Improvement
+
+- 优化了悬浮导航栏的体验
+
 ## V1.2.3 - 2026 - 12 - 08 - (102003)
 
 ### Added
