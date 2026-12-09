@@ -317,13 +317,10 @@ class _MyHomePageState extends State<MyHomePage> {
         child: Stack(
           children: [
             // 悬浮导航覆盖在内容之上，页面需预留同等底部空间，否则滚动末尾会被遮挡。
-            Padding(
-              padding: EdgeInsets.only(bottom: navBarHeight + navBarBottom),
-              child: PageView(
-                controller: _pageController,
-                onPageChanged: (_) => railState((){}),
-                children: pages,
-              ),
+            PageView(
+              controller: _pageController,
+              onPageChanged: (_) => railState((){}),
+              children: pages,
             ),
             StatefulBuilder(
               builder: (context, setLocalState) {
