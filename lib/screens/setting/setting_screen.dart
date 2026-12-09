@@ -257,6 +257,48 @@ class _SettingPage extends State<SettingPage> {
                       icon: Icons.bookmark,
                       target: ForeFSRSSettingPage(forceChoosing: true),
                     ),
+                    SettingRow(
+                      leading: "允许算法推导的词根",
+                      icon: Icons.account_tree_outlined,
+                      note: "关闭时只使用词库明确标注的词根；开启后没有标注的词会按词形推导词根，"
+                          "推导结果不一定准确。",
+                      end: Switch(
+                        value: appData.config.learning.deriveRoots,
+                        onChanged: (bool value) {
+                          context.read<Global>().uiLogger.info(
+                            "更新词根推导设置: $value",
+                          );
+                          context.read<Global>().patchConfig(
+                            (Config config) => config.copyWith(
+                              learning: config.learning.copyWith(
+                                deriveRoots: value,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    SettingRow(
+                      leading: "无间隔词根",
+                      icon: Icons.space_bar,
+                      note: "开启后词根字母连写显示（كتب 而不是 ك ت ب），"
+                          "作用于题目、选项、词根卡与词根总览；不影响词根身份与复习进度。",
+                      end: Switch(
+                        value: appData.config.learning.compactRoots,
+                        onChanged: (bool value) {
+                          context.read<Global>().uiLogger.info(
+                            "更新词根显示设置: $value",
+                          );
+                          context.read<Global>().patchConfig(
+                            (Config config) => config.copyWith(
+                              learning: config.learning.copyWith(
+                                compactRoots: value,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ],
                 ),
                 SettingItem(

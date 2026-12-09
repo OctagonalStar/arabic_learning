@@ -3,7 +3,8 @@
 // 纯函数，不需要 Flutter binding；`RootIndex` 部分只依赖 `wordRoot`。
 
 import 'package:arabic_learning/models/dict.dart' show WordItem;
-import 'package:arabic_learning/services/search.dart' show ArabicStemmer, RootIndex;
+import 'package:arabic_learning/services/search.dart'
+    show ArabicStemmer, RootIndex, rootAnnotation, wordRoot;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -53,6 +54,87 @@ void main() {
     expect(stemmer.extractRoot('فِي'), '');
     expect(stemmer.extractRoot('مِن'), '');
     expect(stemmer.extractRoot('و'), '');
+  });
+
+  group('派生词式与逐层剥离', () {
+    test('مفعول / 派生名词剥到三母', () {
+      expect(stemmer.extractRoot('مَعْلُومَاتٌ'), 'علم');
+      expect(stemmer.extractRoot('عُلُوم'), 'علم');
+      expect(stemmer.extractRoot('الْكَوْنُ'), 'كون');
+    });
+
+    test('فعيل / فعول / نسبة', () {
+      expect(stemmer.extractRoot('بَخِيلٌ'), 'بخل');
+      expect(stemmer.extractRoot('بَحْرِيٌّ'), 'بحر');
+    });
+
+    test('مفاعلة 先剥后缀再剥 م', () {
+      expect(stemmer.extractRoot('مُقَاوَلَة'), 'قول');
+      expect(stemmer.extractRoot('الْمُقَاوَلَةُ'), 'قول');
+    });
+
+    test('词尾 ة 后的 shadda 视为重叠', () {
+      expect(stemmer.extractRoot('جَدَّةٌ'), 'جدد');
+      expect(stemmer.extractRoot('مَرَّةٌ'), 'مرر');
+    });
+  });
+
+  group('wordRoot：词库标注优先，标注缺失时才推导', () {
+    test('空格分隔的词根不被当成复数标记截断', () {
+      // 回归：曾用 `removeAracicExtensionPart` 归一化词根，它把独立的 ج / م 当
+      // 复数标记，于是 `ع ل م` 变成 `ع ل`、`أ ج ر` 变成 `ا`。
+      const WordItem knowledge = WordItem(
+        arabic: 'عِلْم',
+        chinese: '知识',
+        explanation: '',
+        className: '第一课',
+        id: 0,
+        root: 'ع ل م',
+      );
+      const WordItem wage = WordItem(
+        arabic: 'أَجْر',
+        chinese: '报酬',
+        explanation: '',
+        className: '第一课',
+        id: 1,
+        root: 'أ ج ر',
+      );
+      expect(wordRoot(knowledge), 'علم');
+      expect(wordRoot(wage), 'اجر');
+    });
+
+    test('rootAnnotation 只认三母以上的标注', () {
+      const WordItem annotated = WordItem(
+        arabic: 'عَلِمَ',
+        chinese: '知道',
+        explanation: '',
+        className: '第一课',
+        id: 0,
+        root: 'ع ل م',
+      );
+      expect(rootAnnotation(annotated), 'علم');
+      const WordItem short = WordItem(
+        arabic: 'عَلِمَ',
+        chinese: '知道',
+        explanation: '',
+        className: '第一课',
+        id: 1,
+        root: 'ع ل',
+      );
+      expect(rootAnnotation(short), isEmpty);
+    });
+
+    test('两母标注不采信，改用词形推导', () {
+      const WordItem particle = WordItem(
+        arabic: 'إِذَا',
+        chinese: '如果',
+        explanation: '',
+        className: '第一课',
+        id: 2,
+        root: 'إذ',
+      );
+      expect(wordRoot(particle), 'اذا');
+    });
   });
 
   group('RootIndex 只接受真正的三母/四母词根', () {

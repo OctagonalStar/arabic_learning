@@ -29,6 +29,8 @@ void main() {
         lastDate: 20,
         overviewForceColumn: 3,
         wordLookupRealtime: false,
+        deriveRoots: true,
+        compactRoots: true,
       ),
       quiz: QuizConfig(
         questionSections: [3, 4],

@@ -7,6 +7,14 @@ import 'package:arabic_learning/core/extensions.dart' show StringExtensions;
 import 'package:arabic_learning/models/dict.dart' show WordItem;
 import 'package:flutter/foundation.dart' show immutable;
 
+/// 发音符号与连接符（与 `search.dart` 的 `_rootDiacriticsRegExp` 同集合）。
+final RegExp _rootDiacriticsRegExp = RegExp(r'[\u064B-\u065F\u0640\u0670\u06D6-\u06ED]');
+
+/// 词根字母是否以无间隔形式展示（学习设置项）。
+///
+/// 只影响展示文本，不参与 [RootEntry.key] 与根卡身份；切换后需重建 [RootIndex]。
+bool compactRootDisplay = false;
+
 /// 52 位哈希空间（2^26），两段拼起来刚好落在 Web 端可精确表示的范围内。
 const int _rootHashMod = 0x4000000;
 
@@ -69,10 +77,11 @@ class RootEntry {
 RootEntry? buildRootEntry(String key, List<WordItem> words) {
   if (key.isEmpty || words.isEmpty) return null;
   final List<WordItem> ordered = simplestFirst(words);
-  final String display = _mostCommonRootText(ordered);
+  final String voted = _mostCommonRootText(ordered);
+  final String display = voted.isEmpty ? key : voted;
   return RootEntry(
     key: key,
-    display: display.isEmpty ? key : display,
+    display: compactRootDisplay ? display.replaceAll(' ', '') : display,
     meaning: deriveRootMeaning(ordered),
     words: List<WordItem>.unmodifiable(ordered),
   );
@@ -140,10 +149,17 @@ int _letterCount(String arabic) {
   return arabic.removeAracicExtensionPart().replaceAll(RegExp(r'\s+'), '').length;
 }
 
+/// 词根展示文本：只去发音符号、把连续空白压成单个空格。
+///
+/// **不能用 `removeAracicExtensionPart`**：它把独立的 ج / م 当复数标记截断，
+/// 空格分隔的词根 `ع ل م` 会变成 `ع ل`。
 String _mostCommonRootText(List<WordItem> words) {
   final Map<String, int> votes = <String, int>{};
   for (final WordItem word in words) {
-    final String text = word.root.removeAracicExtensionPart().trim();
+    final String text = word.root
+        .replaceAll(_rootDiacriticsRegExp, '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     if (text.isEmpty) continue;
     votes[text] = (votes[text] ?? 0) + 1;
   }

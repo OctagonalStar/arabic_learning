@@ -11,7 +11,7 @@ import 'package:path_provider/path_provider.dart' as path_provider;
 import 'package:arabic_learning/core/extensions.dart';
 import 'package:arabic_learning/core/json_offload.dart';
 import 'package:arabic_learning/core/statics.dart';
-import 'package:arabic_learning/models/config.dart' show Config;
+import 'package:arabic_learning/models/config.dart' show Config, LearningConfig;
 import 'package:arabic_learning/models/dict.dart' show ClassItem, DictData, SourceItem, WordItem;
 import 'package:arabic_learning/models/reading.dart' show ReadingData;
 import 'package:arabic_learning/models/recitation_text.dart' show RecitationTextData;
@@ -22,6 +22,7 @@ import 'package:arabic_learning/services/memberships.dart';
 import 'package:arabic_learning/services/model_manager.dart';
 import 'package:arabic_learning/services/plan_store.dart';
 import 'package:arabic_learning/services/push_session.dart';
+import 'package:arabic_learning/models/root.dart' show compactRootDisplay;
 import 'package:arabic_learning/services/search.dart';
 import 'package:arabic_learning/services/speech_worker.dart';
 import 'package:arabic_learning/services/synonyms.dart';
@@ -335,11 +336,31 @@ class AppData {
     //   5000 词 ≈ 204ms，20000 词 ≈ 797ms。
     // 本轮按计划**不改**搜索索引：索引内部持有 `Set<WordItem>` 与闭包，
     // 无法直接跨 isolate 返回，要搬必须先改成可发送的纯数据结构，另行评估。
+    // 词根索引的行为开关：必须在 BKSearch 之前设好，索引构建时即生效。
+    _applyRootSettings();
     if(!BKSearch.isReady) BKSearch.init(wordData.words);
     // 词库可能已被替换而搜索索引跳过重建（`init` 在已初始化时直接返回），
     // 词根索引必须跟着词库走，这里无条件对齐一次。
     RootIndex.instance.rebuild(wordData.words);
     WordMembershipIndex.instance.rebuild(wordData.classes);
+  }
+
+  /// 把学习设置里的两个词根开关同步到索引/展示层的全局标志。
+  void _applyRootSettings() {
+    final LearningConfig learning = config.learning;
+    rootDeriveFallback = learning.deriveRoots;
+    compactRootDisplay = learning.compactRoots;
+  }
+
+  /// 学习设置变化后同步两个词根开关；开关真的变了才重建词根索引。
+  ///
+  /// 只重建词根索引，不碰搜索索引（重建 BK-Tree 要几秒，而开关不影响它）。
+  void applyRootSettings() {
+    final LearningConfig learning = config.learning;
+    final bool changed = rootDeriveFallback != learning.deriveRoots ||
+        compactRootDisplay != learning.compactRoots;
+    _applyRootSettings();
+    if (changed) RootIndex.instance.rebuild(wordData.words);
   }
 
   Future<void> initStorageValue() async {

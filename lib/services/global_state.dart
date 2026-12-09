@@ -260,6 +260,8 @@ class Global with ChangeNotifier {
       logger.fine("配置未变化，跳过写盘");
     }
     _invalidateThemeCache(); // 配置已变更：主题缓存失效
+    // 词根开关（推导 / 无间隔展示）存在学习设置里，变更后要让索引与展示同步。
+    appData.applyRootSettings();
     if(refresh) await refreshApp();
   }
 

@@ -95,5 +95,27 @@ void main() {
       expect(entry.cardId, rootCardId('كتب'));
       expect(entry.wordIds, <int>[0, 1, 2]);
     });
+
+    test('词根展示不会被「独立 م」规则截断末母', () {
+      final RootEntry? entry = buildRootEntry('علم', <WordItem>[
+        _word(arabic: 'علم', chinese: '知识', id: 0, root: 'ع ل م'),
+        _word(arabic: 'معلم', chinese: '老师', id: 1, root: 'ع ل م'),
+      ]);
+      expect(entry!.display, 'ع ل م');
+      expect(entry.display.replaceAll(' ', ''), entry.key);
+    });
+
+    test('无间隔展示开关只改 display，不改词根身份', () {
+      final List<WordItem> words = <WordItem>[
+        _word(arabic: 'كتب', chinese: '写', id: 0, root: 'ك ت ب'),
+      ];
+      final RootEntry spaced = buildRootEntry('كتب', words)!;
+      compactRootDisplay = true;
+      addTearDown(() => compactRootDisplay = false);
+      final RootEntry compact = buildRootEntry('كتب', words)!;
+      expect(compact.display, 'كتب');
+      expect(compact.key, spaced.key);
+      expect(compact.cardId, spaced.cardId);
+    });
   });
 }

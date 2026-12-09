@@ -74,6 +74,10 @@ class _SimpleBKTree {
 final RegExp _alefVariantsRegExp = RegExp(r'[أإآ]');
 final RegExp _whitespaceRunRegExp = RegExp(r'\s+');
 
+/// 词根标注里允许出现的符号：发音符号、超长连接符、上标阿列夫、古兰经标记。
+final RegExp _rootDiacriticsRegExp =
+    RegExp(r'[\u064B-\u065F\u0640\u0670\u06D6-\u06ED]');
+
 /// 简单的词性枚举，用于区分词汇类别
 enum ArabicPOS {
   verb,   // 动词
@@ -127,8 +131,9 @@ class ArabicStemmer {
 
     // --- Form I Passive (مفعول) ---
     // e.g., Maktub (مكتوب)
-    // 正则：Meem + R1 + R2 + Waw + R3
-    _RootPattern("Form I (Passive)", r'^م(.)(.)و(.)$', ArabicPOS.noun), 
+    // 正则：Meem + R1 + R2 + Waw + R3。R2 不许是 ا：مقاول 是 مفاعل（R2 应是 و），
+    // 套成 مفعول 会得到 «ق ا ل»。R1 可以是的 ا：مأثور / مأخوذ 的首母是 همزة，被折叠成 ا。
+    _RootPattern("Form I (Passive)", r'^م(.)([^ا])و(.)$', ArabicPOS.noun), 
 
     // --- Form VII (انفعل) ---
     _RootPattern("Form VII (Past)", r'^ان(.)(.)(.)$', ArabicPOS.verb), 
@@ -182,6 +187,16 @@ class ArabicStemmer {
     
     // --- Default Form I Present (Yaf'alu) ---
     _RootPattern("Form I (Present)", r'^ي(.)(.)(.)$', ArabicPOS.verb),
+
+    // 以下三条必须排在 `ي` 开头动词之后，否则 `يقول` 会被当成 فَعُول。
+    // --- فَعِيل（بخيل / جديد / بعيد）：R2 与 R3 之间的 ي 是词式标志 ---
+    _RootPattern("Fa'eel (فَعِيل)", r'^(.)(.)ي(.)$', ArabicPOS.noun),
+
+    // --- فَعُول（علوم / دخول / جدول）---
+    _RootPattern("Fa'ool (فَعُول)", r'^(.)(.)و(.)$', ArabicPOS.noun),
+
+    // --- نِسبة（بحري / جبلي / ثوري）：词尾 ي 是派生后缀 ---
+    _RootPattern("Nisba (نسبة)", r'^(.)(.)(.)ي$', ArabicPOS.noun),
   ];
 
   /// 对输入的阿拉伯语单词进行预处理和规范化。
@@ -223,10 +238,25 @@ class ArabicStemmer {
       if (retried != null) return retried;
     }
 
-    final String stripped = _fallbackStripping(geminated.isEmpty ? stem : geminated);
-    // 剥掉前后缀后再过一遍词式库：والكتاب → كتاب → ك ت ب。
-    final AnalysisResult? restripped = _matchPattern(stripped);
-    if (restripped != null) return restripped;
+    // 逐层剥离前后缀，**每剥一层都重试词式库**：معلومات → معلوم（被动分词）→ ع ل م。
+    // 只在最后统一匹配会把 معلوم 一并剥成 علوم，得到四母假词根。
+    final String base = geminated.isEmpty ? stem : geminated;
+    final List<String> peeled = _peel(base);
+    for (final String candidate in peeled) {
+      final AnalysisResult? restripped = _matchPattern(candidate);
+      if (restripped != null) return restripped;
+    }
+
+    final String stripped = peeled.isEmpty ? base : peeled.last;
+    // 两母词干 + 叠音符＝شَدَّ 型重母：把 R2 补成 R3（جدّ → ج د د）。
+    // 没有叠音符的两母词干（في / من / سنة）不猜，交给 Too Short。
+    if (stripped.length == 2 && word.contains('\u0651')) {
+      return AnalysisResult(
+        stripped + stripped[1],
+        "Doubled (مضعّف)",
+        ArabicPOS.unknown,
+      );
+    }
     if (stripped.length < 3) return AnalysisResult('', "Too Short", ArabicPOS.unknown);
     return AnalysisResult(stripped, "Fallback/Form I", ArabicPOS.unknown);
   }
@@ -255,6 +285,9 @@ class ArabicStemmer {
     while (end > 0 && _isArabicMark(text.codeUnitAt(end - 1))) {
       end--;
     }
+    // 以 ة 收尾的叠音符多半是 ـِيَّة / ـَّانِيَّة 这类派生重音（حساسيّة），
+    // 不是重母词根；真正的重母（مدّة / جدّة）交给两母词干 + 叠音符那条规则。
+    if (end > 0 && text.codeUnitAt(end - 1) == 0x0629) return '';
     bool caseAlef = false;
     if (end > 0 && text.codeUnitAt(end - 1) == 0x0627) {
       caseAlef = true;
@@ -266,6 +299,13 @@ class ArabicStemmer {
     int base = end - 1;
     while (base >= 0 && _isArabicMark(text.codeUnitAt(base))) {
       base--;
+    }
+    // 词尾的 ة 是阴性标志，不是词根字母：محبّة 的最后一个词根字母是 ب。
+    if (base >= 0 && text.codeUnitAt(base) == 0x0629) {
+      base--;
+      while (base >= 0 && _isArabicMark(text.codeUnitAt(base))) {
+        base--;
+      }
     }
     if (base < 0) return '';
     bool geminated = false;
@@ -292,27 +332,35 @@ class ArabicStemmer {
   /// 连词/介词 + 定冠词（وال / فال / بال / كال / لل / ال）。
   static final RegExp _leadingArticleRegExp = RegExp(r'^(?:[وفبكل])?(?:ال|لل)');
 
-  /// 后备方案：通过剥离常见的前后缀来简化单词。
-  String _fallbackStripping(String stem) {
+  /// 逐层剥离常见前后缀，返回每一层的结果（从少到多，最长剥到底）。
+  ///
+  /// 顺序很重要：先剥冠词与前缀，再剥复数 / 派生尾，**最后**才剥 م，否则
+  /// `الكون` 会被 `ون` 尾巴剥成 `الك`、`معلومات` 会先被剥成 `علوم` 而错过被动分词词式。
+  /// `analyze` 每拿到一层就重试词式库，命中即停。
+  List<String> _peel(String stem) {
+    final List<String> out = <String>[];
     String s = stem;
-
-    // 整体剥掉「前缀字母 + 定冠词」：والكتاب / بالكتاب / كالكتاب / للكتاب / الكتاب。
-    if (s.length > 4) s = s.replaceFirst(_leadingArticleRegExp, '');
-    if (s.length > 3 && (s.startsWith('و') || s.startsWith('ف'))) s = s.substring(1);
-    // مَفْعَل 类名词（مدرس → درس）：模式库只覆盖 4 字母，长度不符时先剥 م 再匹配。
-    if (s.length > 4 && s.startsWith('م')) s = s.substring(1);
-
-    if (s.length > 4) {
-      if (s.endsWith('ات') || s.endsWith('ون') || s.endsWith('ين')) {
-        s = s.substring(0, s.length - 2);
-      } else if (s.endsWith('ي')) {
-        s = s.substring(0, s.length - 1);
-      }
-       // 注意：这里去掉了对 'ه' (Ha) 的移除，因为我们不再把 'ة' 转为 'ه'
-       // 如果 'ه' 是原生字母或代词后缀，仍需小心
+    void add(String value) {
+      if (value.isEmpty || value == s) return;
+      s = value;
+      out.add(value);
     }
 
-    return s;
+    // 1. 冠词与前缀（وال / بال / كال / فال / لل / ال，以及独立的 و / ف）
+    if (s.length > 4) add(s.replaceFirst(_leadingArticleRegExp, ''));
+    if (s.length > 3 && (s.startsWith('و') || s.startsWith('ف'))) add(s.substring(1));
+    // 2. 复数/派生后缀
+    if (s.length > 4) {
+      if (s.endsWith('ات') || s.endsWith('ون') || s.endsWith('ين')) {
+        add(s.substring(0, s.length - 2));
+      } else if (s.endsWith('ي')) {
+        add(s.substring(0, s.length - 1));
+      }
+    }
+    // 3. مَفْعَل / مَفاعِل 的 م：放在最后，否则 معلومات 会先被剥成 علوم。
+    if (s.length > 4 && s.startsWith('م')) add(s.substring(1));
+
+    return out;
   }
 }
 
@@ -342,28 +390,48 @@ int getLevenshtein(String s, String t) {
 
 final _arabicStemmer = ArabicStemmer();
 
+/// 是否允许用算法从词形推导词根（学习设置项，默认关闭）。
+///
+/// 只约束「词根索引 / 词根卡」：检索的易混词分级与用户输入的词根查询仍会推导，
+/// 否则没有词根标注的词会失去同根召回。改动后必须重建 [RootIndex]。
+bool rootDeriveFallback = false;
+
 /// 获取单词用于相似度计算的词根。
 ///
-/// 优先使用词库提供的 [WordItem.root]（去掉发音符号 / 括号 / 斜杠后缀等扩展
-/// 部分并去除分隔空格）；为空时回退到 [ArabicStemmer] 从词形提取。
+/// 优先使用词库提供的 [WordItem.root]（只去发音符号与分隔空格、折叠 أإآ 与 ى、
+/// 删除 ة）；为空时回退到 [ArabicStemmer] 从词形提取。
 ///
-/// 词库文本里的 `root` 偶尔夹带发音符号或 `(…)`、`/…` 说明，若直接作为
-/// BK 树键会污染相似度计算，故此处统一走 [StringExtensions.removeAracicExtensionPart]。
+/// **不能走 `removeAracicExtensionPart`**：那里把独立的 `ج` / `م` 当复数标记，
+/// 而词根字符串本身就是空格分隔的字母序列，`ع ل م` 会被截成 `ع ل`、`أ ج ر` 截成 `ا`。
+/// **不足三母的标注一律不信**：真词根至少三母，两母标注只可能是虚词或脏数据，
+/// 这种情况改用词形推导；推导也拿不到词根时返回空串（该词不进词根索引）。
 String wordRoot(WordItem word) {
-  final String provided =
-      _arabicStemmer.normalize(word.root).replaceAll(_whitespaceRunRegExp, '');
-  if (provided.isNotEmpty) return provided;
+  final String provided = rootAnnotation(word);
+  if (provided.length >= 3) return provided;
   return _arabicStemmer.extractRoot(word.arabic);
 }
 
+/// 词库给这个词标注的归一化词根（无标注或标注过短时为空串）。
+String rootAnnotation(WordItem word) {
+  final String provided = _normalizeRootText(word.root);
+  return provided.length >= 3 ? provided : '';
+}
+
+/// 归一化词库给的词根文本：去掉发音符号与空白，折叠阿列夫变体，删除 ة。
+String _normalizeRootText(String raw) => raw
+    .replaceAll(_rootDiacriticsRegExp, '')
+    .replaceAll(_alefVariantsRegExp, 'ا')
+    .replaceAll('ى', 'ا')
+    .replaceAll('ة', '')
+    .replaceAll(_whitespaceRunRegExp, '')
+    .trim();
+
 /// 将用户输入归一化为词根键，用于精确词根匹配（去除发音符号/空白，统一阿列夫等）。
-String normalizeRootKey(String input) => wordRoot(WordItem(
-  arabic: input.replaceAll(_whitespaceRunRegExp, ''),
-  chinese: input,
-  explanation: "",
-  id: -1,
-  className: "",
-));
+String normalizeRootKey(String input) {
+  final String provided = _normalizeRootText(input);
+  if (provided.length >= 3) return provided;
+  return _arabicStemmer.extractRoot(input.replaceAll(_whitespaceRunRegExp, ''));
+}
 
 /// 将词库提供的词性字符串映射为[ArabicPOS]。
 ///
@@ -975,13 +1043,17 @@ class RootIndex {
   bool get hasRoots => _entries.isNotEmpty;
 
   /// 重建索引。词库任何变动都要经过这里（[BKSearch.rebuild] 已代调）。
+  ///
+  /// 关闭「允许算法推导的词根」时只收有明确标注的词：没有标注的词既不建根卡，
+  /// 也不进词根题，避免把推导错的词根当成学习单位。
   void rebuild(List<WordItem> words) {
     _byKey.clear();
     _byWordId.clear();
     _byCardId.clear();
     final Map<String, List<WordItem>> grouped = <String, List<WordItem>>{};
     for (final WordItem word in words) {
-      if (word.root.isEmpty) continue;
+      // 关闭推导时只认明确标注：无标注或标注不足三母的词都不建根卡。
+      if (!rootDeriveFallback && rootAnnotation(word).isEmpty) continue;
       final String key = wordRoot(word);
       // 一个字母的「词根」只可能来自虚词或脏数据，不构成词根卡。
       if (key.length < 2) continue;
