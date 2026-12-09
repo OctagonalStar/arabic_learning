@@ -68,7 +68,7 @@ setTimeout(function () {
 updateHint('正在加载中…');
 _flutter.loader.load({
     serviceWorkerSettings: {
-        serviceWorkerVersion: "844369190" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */,
+        serviceWorkerVersion: "1372715346" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */,
     },
     onEntrypointLoaded: async function (engineInitializer) {
         updateHint('正在启动引擎…');
