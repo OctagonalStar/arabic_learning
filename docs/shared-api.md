@@ -152,7 +152,7 @@ screens/  →  services/  models/  theme/  widgets/
 | `AppData()` | `app_data.dart` | 词库/配置/TTS 的单例门面：`init()`、`config`、`wordData`、`importDictData`、`compactUnreferencedWords`、`resetDictsPreservingFsrs`、`deleteDictSource`、`loadTTS`/`resetTTS`、`storage`。 |
 | `FSRS()` | `fsrs.dart` | 调度核心：`initAsync`、`produceCard`、`cardFor`、`isContained`、`getWillDueCount`、`getOverdueCount`、`getForecastCounts`、`remapWordIds`、`save/flush`。`FSRSConfig` 存参数。词根模式另加 `rootMode`、`setRootMode`、`rootForReview`、`produceRootCard`、`learnedWordIds`。 |
 | `BKSearch` | `search.dart` | 静态词库检索：`init` / `rebuild` / `lookup` / `search` / `searchWithTiers`。另有 `ArabicStemmer`、`VocabularyLookupIndex`、`wordsForRoot`。 |
-| `RootIndex` | `search.dart` | 词根索引：`rebuild`（随 `BKSearch.rebuild` 自动刷新）、`entries`、`ofWord`、`ofCardId`、`byKey`、`hasRoots`。 |
+| `RootIndex` | `search.dart` | 词根索引：`rebuild`（随 `BKSearch.rebuild` 自动刷新）、`entries`、`ofWord`、`ofCardId`、`byKey`、`hasRoots`。词根键统一走 `wordRoot`（标注 ≥3 字母才采信，否则由词形推导）。 |
 | `FavoriteStore()` | `favorites.dart` | 收藏单词（`Set<int>`）：`toggle`、`contains`、`removeAll`、`remap`、`clear`。 |
 | `RootFavoriteStore()` | `favorites.dart` | 收藏词根（`Set<String>` 归一化词根键），存储键 `rootFavoriteData`。 |
 | `SynonymStore()` | `synonyms.dart` | 同义/不同标记：`areSynonyms`、`isSynonymWord`、`markSynonym`、`markDistinct`、`synonymGroups()`。 |

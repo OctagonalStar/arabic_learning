@@ -127,8 +127,9 @@ class ArabicStemmer {
 
     // --- Form I Passive (مفعول) ---
     // e.g., Maktub (مكتوب)
-    // 正则：Meem + R1 + R2 + Waw + R3
-    _RootPattern("Form I (Passive)", r'^م(.)(.)و(.)$', ArabicPOS.noun), 
+    // 正则：Meem + R1 + R2 + Waw + R3。R2 不许是 ا：مقاول 是 مفاعل（R2 应是 و），
+    // 套成 مفعول 会得到 «ق ا ل»。R1 可以是的 ا：مأثور / مأخوذ 的首母是 همزة，被折叠成 ا。
+    _RootPattern("Form I (Passive)", r'^م(.)([^ا])و(.)$', ArabicPOS.noun), 
 
     // --- Form VII (انفعل) ---
     _RootPattern("Form VII (Past)", r'^ان(.)(.)(.)$', ArabicPOS.verb), 
@@ -182,6 +183,16 @@ class ArabicStemmer {
     
     // --- Default Form I Present (Yaf'alu) ---
     _RootPattern("Form I (Present)", r'^ي(.)(.)(.)$', ArabicPOS.verb),
+
+    // 以下三条必须排在 `ي` 开头动词之后，否则 `يقول` 会被当成 فَعُول。
+    // --- فَعِيل（بخيل / جديد / بعيد）：R2 与 R3 之间的 ي 是词式标志 ---
+    _RootPattern("Fa'eel (فَعِيل)", r'^(.)(.)ي(.)$', ArabicPOS.noun),
+
+    // --- فَعُول（علوم / دخول / جدول）---
+    _RootPattern("Fa'ool (فَعُول)", r'^(.)(.)و(.)$', ArabicPOS.noun),
+
+    // --- نِسبة（بحري / جبلي / ثوري）：词尾 ي 是派生后缀 ---
+    _RootPattern("Nisba (نسبة)", r'^(.)(.)(.)ي$', ArabicPOS.noun),
   ];
 
   /// 对输入的阿拉伯语单词进行预处理和规范化。
@@ -223,10 +234,25 @@ class ArabicStemmer {
       if (retried != null) return retried;
     }
 
-    final String stripped = _fallbackStripping(geminated.isEmpty ? stem : geminated);
-    // 剥掉前后缀后再过一遍词式库：والكتاب → كتاب → ك ت ب。
-    final AnalysisResult? restripped = _matchPattern(stripped);
-    if (restripped != null) return restripped;
+    // 逐层剥离前后缀，**每剥一层都重试词式库**：معلومات → معلوم（被动分词）→ ع ل م。
+    // 只在最后统一匹配会把 معلوم 一并剥成 علوم，得到四母假词根。
+    final String base = geminated.isEmpty ? stem : geminated;
+    final List<String> peeled = _peel(base);
+    for (final String candidate in peeled) {
+      final AnalysisResult? restripped = _matchPattern(candidate);
+      if (restripped != null) return restripped;
+    }
+
+    final String stripped = peeled.isEmpty ? base : peeled.last;
+    // 两母词干 + 叠音符＝شَدَّ 型重母：把 R2 补成 R3（جدّ → ج د د）。
+    // 没有叠音符的两母词干（في / من / سنة）不猜，交给 Too Short。
+    if (stripped.length == 2 && word.contains('\u0651')) {
+      return AnalysisResult(
+        stripped + stripped[1],
+        "Doubled (مضعّف)",
+        ArabicPOS.unknown,
+      );
+    }
     if (stripped.length < 3) return AnalysisResult('', "Too Short", ArabicPOS.unknown);
     return AnalysisResult(stripped, "Fallback/Form I", ArabicPOS.unknown);
   }
@@ -255,6 +281,9 @@ class ArabicStemmer {
     while (end > 0 && _isArabicMark(text.codeUnitAt(end - 1))) {
       end--;
     }
+    // 以 ة 收尾的叠音符多半是 ـِيَّة / ـَّانِيَّة 这类派生重音（حساسيّة），
+    // 不是重母词根；真正的重母（مدّة / جدّة）交给两母词干 + 叠音符那条规则。
+    if (end > 0 && text.codeUnitAt(end - 1) == 0x0629) return '';
     bool caseAlef = false;
     if (end > 0 && text.codeUnitAt(end - 1) == 0x0627) {
       caseAlef = true;
@@ -266,6 +295,13 @@ class ArabicStemmer {
     int base = end - 1;
     while (base >= 0 && _isArabicMark(text.codeUnitAt(base))) {
       base--;
+    }
+    // 词尾的 ة 是阴性标志，不是词根字母：محبّة 的最后一个词根字母是 ب。
+    if (base >= 0 && text.codeUnitAt(base) == 0x0629) {
+      base--;
+      while (base >= 0 && _isArabicMark(text.codeUnitAt(base))) {
+        base--;
+      }
     }
     if (base < 0) return '';
     bool geminated = false;
@@ -292,27 +328,35 @@ class ArabicStemmer {
   /// 连词/介词 + 定冠词（وال / فال / بال / كال / لل / ال）。
   static final RegExp _leadingArticleRegExp = RegExp(r'^(?:[وفبكل])?(?:ال|لل)');
 
-  /// 后备方案：通过剥离常见的前后缀来简化单词。
-  String _fallbackStripping(String stem) {
+  /// 逐层剥离常见前后缀，返回每一层的结果（从少到多，最长剥到底）。
+  ///
+  /// 顺序很重要：先剥冠词与前缀，再剥复数 / 派生尾，**最后**才剥 م，否则
+  /// `الكون` 会被 `ون` 尾巴剥成 `الك`、`معلومات` 会先被剥成 `علوم` 而错过被动分词词式。
+  /// `analyze` 每拿到一层就重试词式库，命中即停。
+  List<String> _peel(String stem) {
+    final List<String> out = <String>[];
     String s = stem;
-
-    // 整体剥掉「前缀字母 + 定冠词」：والكتاب / بالكتاب / كالكتاب / للكتاب / الكتاب。
-    if (s.length > 4) s = s.replaceFirst(_leadingArticleRegExp, '');
-    if (s.length > 3 && (s.startsWith('و') || s.startsWith('ف'))) s = s.substring(1);
-    // مَفْعَل 类名词（مدرس → درس）：模式库只覆盖 4 字母，长度不符时先剥 م 再匹配。
-    if (s.length > 4 && s.startsWith('م')) s = s.substring(1);
-
-    if (s.length > 4) {
-      if (s.endsWith('ات') || s.endsWith('ون') || s.endsWith('ين')) {
-        s = s.substring(0, s.length - 2);
-      } else if (s.endsWith('ي')) {
-        s = s.substring(0, s.length - 1);
-      }
-       // 注意：这里去掉了对 'ه' (Ha) 的移除，因为我们不再把 'ة' 转为 'ه'
-       // 如果 'ه' 是原生字母或代词后缀，仍需小心
+    void add(String value) {
+      if (value.isEmpty || value == s) return;
+      s = value;
+      out.add(value);
     }
 
-    return s;
+    // 1. 冠词与前缀（وال / بال / كال / فال / لل / ال，以及独立的 و / ف）
+    if (s.length > 4) add(s.replaceFirst(_leadingArticleRegExp, ''));
+    if (s.length > 3 && (s.startsWith('و') || s.startsWith('ف'))) add(s.substring(1));
+    // 2. 复数/派生后缀
+    if (s.length > 4) {
+      if (s.endsWith('ات') || s.endsWith('ون') || s.endsWith('ين')) {
+        add(s.substring(0, s.length - 2));
+      } else if (s.endsWith('ي')) {
+        add(s.substring(0, s.length - 1));
+      }
+    }
+    // 3. مَفْعَل / مَفاعِل 的 م：放在最后，否则 معلومات 会先被剥成 علوم。
+    if (s.length > 4 && s.startsWith('م')) add(s.substring(1));
+
+    return out;
   }
 }
 
@@ -347,12 +391,13 @@ final _arabicStemmer = ArabicStemmer();
 /// 优先使用词库提供的 [WordItem.root]（去掉发音符号 / 括号 / 斜杠后缀等扩展
 /// 部分并去除分隔空格）；为空时回退到 [ArabicStemmer] 从词形提取。
 ///
-/// 词库文本里的 `root` 偶尔夹带发音符号或 `(…)`、`/…` 说明，若直接作为
-/// BK 树键会污染相似度计算，故此处统一走 [StringExtensions.removeAracicExtensionPart]。
+/// **不足三母的标注一律不信**：部分 jsonl 词库把 `ع ل م` 截断成 `عل`（甚至只剩
+/// `ع`），直接当键会把「知道 / 知识 / 科学」这类词归进两母假词根，所以这种情况
+/// 改用词形推导；推导也拿不到词根时返回空串（该词不进词根索引）。
 String wordRoot(WordItem word) {
   final String provided =
       _arabicStemmer.normalize(word.root).replaceAll(_whitespaceRunRegExp, '');
-  if (provided.isNotEmpty) return provided;
+  if (provided.length >= 3) return provided;
   return _arabicStemmer.extractRoot(word.arabic);
 }
 

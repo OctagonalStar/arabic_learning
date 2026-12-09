@@ -3,7 +3,8 @@
 // 纯函数，不需要 Flutter binding；`RootIndex` 部分只依赖 `wordRoot`。
 
 import 'package:arabic_learning/models/dict.dart' show WordItem;
-import 'package:arabic_learning/services/search.dart' show ArabicStemmer, RootIndex;
+import 'package:arabic_learning/services/search.dart'
+    show ArabicStemmer, RootIndex, wordRoot;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -53,6 +54,56 @@ void main() {
     expect(stemmer.extractRoot('فِي'), '');
     expect(stemmer.extractRoot('مِن'), '');
     expect(stemmer.extractRoot('و'), '');
+  });
+
+  group('派生词式与逐层剥离', () {
+    test('مفعول / 派生名词剥到三母', () {
+      expect(stemmer.extractRoot('مَعْلُومَاتٌ'), 'علم');
+      expect(stemmer.extractRoot('عُلُوم'), 'علم');
+      expect(stemmer.extractRoot('الْكَوْنُ'), 'كون');
+    });
+
+    test('فعيل / فعول / نسبة', () {
+      expect(stemmer.extractRoot('بَخِيلٌ'), 'بخل');
+      expect(stemmer.extractRoot('بَحْرِيٌّ'), 'بحر');
+    });
+
+    test('مفاعلة 先剥后缀再剥 م', () {
+      expect(stemmer.extractRoot('مُقَاوَلَة'), 'قول');
+      expect(stemmer.extractRoot('الْمُقَاوَلَةُ'), 'قول');
+    });
+
+    test('词尾 ة 后的 shadda 视为重叠', () {
+      expect(stemmer.extractRoot('جَدَّةٌ'), 'جدد');
+      expect(stemmer.extractRoot('مَرَّةٌ'), 'مرر');
+    });
+  });
+
+  group('wordRoot：标注不足三母时自行推导', () {
+    test('两母标注不被采信', () {
+      // 大纲词库把 علم 系列整批标成 «عل»，只信它会让 18 个词落在两母假词根上。
+      const WordItem knowledge = WordItem(
+        arabic: 'عِلْم',
+        chinese: '知识',
+        explanation: '',
+        className: '第一课',
+        id: 0,
+        root: 'عل',
+      );
+      expect(wordRoot(knowledge), 'علم');
+    });
+
+    test('三母标注原样使用', () {
+      const WordItem book = WordItem(
+        arabic: 'كِتَابٌ',
+        chinese: '书',
+        explanation: '',
+        className: '第一课',
+        id: 1,
+        root: 'ك ت ب',
+      );
+      expect(wordRoot(book), 'كتب');
+    });
   });
 
   group('RootIndex 只接受真正的三母/四母词根', () {

@@ -82,7 +82,10 @@ lib/
   词根卡/词根题在 `widgets/flip_root_card.dart`、`screens/learning/fsrs/fsrs_root_review_card_page.dart`
   （词根卡是**单面**的：词根字母 + 释义 + 同根词列表，不翻面、词根字母不发音），
   总览页在 `screens/learning/roots/root_overview_page.dart`。词根识别在 `search.dart` 的 `ArabicStemmer`：
-  词尾 shadda 补回第三母、词中 shadda 视为派生重叠不复制，补 `تفاعيل`/`فعال`/`مفعل` 词式，剥定冠词后再过一遍词式库；
+  词尾 shadda 补回第三母、词中 shadda 视为派生重叠不复制，补 `تفاعيل`/`فعال`/`مفعل`/`فعيل`/`فعول`/`نسبة` 词式，
+  剥定冠词后再过一遍词式库；剥离按「定冠词 → 后缀 ات/ون/ين/ي → 词首 م」逐层进行，**每一层都重试词式库**
+  （`معلومات → معلوم → علم`）。`wordRoot` 只在标注归一化后 ≥3 字母时才采信词库 `root`，否则由词形推导——
+  大纲词库有一批 `علم` 被截断成 `عل` 的两母标注，照抄会建出假词根卡。
   提取结果不足 3 字母或只有 1 个字母时视为无词根，`RootIndex` 不建根卡。
 - **模型管理**（`screens/setting/model_management_page.dart`、`services/model_manager.dart`）：目录集中在
   `core/statics.dart`（`StaticsVar.ttsModels`/`asrModels`/`dictRepos`，`id` 同时是解压目录名与发布包名
