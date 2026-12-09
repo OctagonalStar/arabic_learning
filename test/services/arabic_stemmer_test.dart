@@ -4,7 +4,7 @@
 
 import 'package:arabic_learning/models/dict.dart' show WordItem;
 import 'package:arabic_learning/services/search.dart'
-    show ArabicStemmer, RootIndex, wordRoot;
+    show ArabicStemmer, RootIndex, rootAnnotation, wordRoot;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -101,6 +101,27 @@ void main() {
       );
       expect(wordRoot(knowledge), 'علم');
       expect(wordRoot(wage), 'اجر');
+    });
+
+    test('rootAnnotation 只认三母以上的标注', () {
+      const WordItem annotated = WordItem(
+        arabic: 'عَلِمَ',
+        chinese: '知道',
+        explanation: '',
+        className: '第一课',
+        id: 0,
+        root: 'ع ل م',
+      );
+      expect(rootAnnotation(annotated), 'علم');
+      const WordItem short = WordItem(
+        arabic: 'عَلِمَ',
+        chinese: '知道',
+        explanation: '',
+        className: '第一课',
+        id: 1,
+        root: 'ع ل',
+      );
+      expect(rootAnnotation(short), isEmpty);
     });
 
     test('两母标注不采信，改用词形推导', () {

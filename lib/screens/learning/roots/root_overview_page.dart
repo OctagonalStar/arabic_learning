@@ -40,10 +40,16 @@ class _RootOverviewPageState extends State<RootOverviewPage> {
   List<RootEntry> _filtered() {
     final Set<String> starred = RootFavoriteStore().keys.toSet();
     final String query = _query.trim();
+    // 词根键永远是连写形式，无间隔展示时也要能用 «كتب» 搜到。
+    final String queryKey = query.replaceAll(' ', '');
     return RootIndex.instance.entries.where((RootEntry root) {
       if (_onlyStarred && !starred.contains(root.key)) return false;
       if (query.isEmpty) return true;
-      if (root.display.contains(query) || root.meaning.contains(query)) return true;
+      if (root.display.contains(query) ||
+          root.key.contains(queryKey) ||
+          root.meaning.contains(query)) {
+        return true;
+      }
       for (final String arabic in root.words.map((word) => word.arabic)) {
         if (arabic.contains(query)) return true;
       }

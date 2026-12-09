@@ -79,6 +79,9 @@ lib/
   把根卡展开成全部同根词，计划与推送的已学判定统一走它；启用完全模式会把同根词卡合并成一张根卡（取**最早到期**者，
   保守估计掌握度）且**不可回退**，只能「重置并停用」清空 FSRS。兼容模式答词根题时只给**已在 FSRS** 的同根词同步评分。
   `AppData.resetDictsPreservingFsrs` 跨重置保留根卡。词根收藏单独存 `rootFavoriteData`（`Set<String>` 词根键）。
+  学习设置里有两个词根开关：`deriveRoots`（默认关，只影响 `RootIndex`：关时仅收标注 ≥3 母的词，
+  检索/易混词分级仍照旧推导）与 `compactRoots`（默认关，只改 `RootEntry.display` 的连写展示，
+  不改 `key` 与根卡身份）；两者经 `AppData.applyRootSettings()` 同步到全局标志并重建词根索引。
   词根卡/词根题在 `widgets/flip_root_card.dart`、`screens/learning/fsrs/fsrs_root_review_card_page.dart`
   （词根卡是**单面**的：词根字母 + 释义 + 同根词列表，不翻面、词根字母不发音），
   总览页在 `screens/learning/roots/root_overview_page.dart`。词根识别在 `search.dart` 的 `ArabicStemmer`：

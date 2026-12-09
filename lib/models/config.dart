@@ -406,11 +406,19 @@ class LearningConfig {
   /// 搜索时是否实时搜索
   final bool wordLookupRealtime;
 
+  /// 是否允许用算法从词形推导词根（关闭时只用词库明确标注的词根）
+  final bool deriveRoots;
+
+  /// 词根字母是否以无间隔形式展示（如 «كتب» 而非 «ك ت ب»）
+  final bool compactRoots;
+
   const LearningConfig({
     this.startDate = 0,
     this.lastDate = 0,
     this.overviewForceColumn = 0,
-    this.wordLookupRealtime = true
+    this.wordLookupRealtime = true,
+    this.deriveRoots = false,
+    this.compactRoots = false
   });
 
   Map<String, dynamic> toMap(){
@@ -418,7 +426,9 @@ class LearningConfig {
       "startDate": startDate,
       "lastDate": lastDate,
       "overviewForceColumn": overviewForceColumn,
-      "wordLookupRealtime": wordLookupRealtime
+      "wordLookupRealtime": wordLookupRealtime,
+      "deriveRoots": deriveRoots,
+      "compactRoots": compactRoots
     };
   }
 
@@ -428,7 +438,9 @@ class LearningConfig {
       startDate: setting["startDate"],
       lastDate: setting["lastDate"],
       overviewForceColumn: setting["overviewForceColumn"],
-      wordLookupRealtime: setting["wordLookupRealtime"]
+      wordLookupRealtime: setting["wordLookupRealtime"],
+      deriveRoots: setting["deriveRoots"] ?? false,
+      compactRoots: setting["compactRoots"] ?? false
     );
   }
 
@@ -436,13 +448,17 @@ class LearningConfig {
     int? startDate,
     int? lastDate,
     int? overviewForceColumn,
-    bool? wordLookupRealtime
+    bool? wordLookupRealtime,
+    bool? deriveRoots,
+    bool? compactRoots
   }) {
     return LearningConfig(
       startDate: startDate ?? this.startDate,
       lastDate: lastDate ?? this.lastDate,
       overviewForceColumn: overviewForceColumn??this.overviewForceColumn,
-      wordLookupRealtime: wordLookupRealtime??this.wordLookupRealtime
+      wordLookupRealtime: wordLookupRealtime??this.wordLookupRealtime,
+      deriveRoots: deriveRoots??this.deriveRoots,
+      compactRoots: compactRoots??this.compactRoots
     );
   }
 }

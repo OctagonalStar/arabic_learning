@@ -1,7 +1,8 @@
 // 词根索引：按归一化词根聚合同根词，并给根卡 id 反查。
 import 'package:arabic_learning/models/dict.dart' show WordItem;
 import 'package:arabic_learning/models/root.dart' show RootEntry, rootCardId;
-import 'package:arabic_learning/services/search.dart' show RootIndex, wordRoot;
+import 'package:arabic_learning/services/search.dart'
+    show RootIndex, rootDeriveFallback, wordRoot;
 import 'package:flutter_test/flutter_test.dart';
 
 const List<WordItem> _words = <WordItem>[
@@ -33,6 +34,29 @@ void main() {
     expect(root.cardId, rootCardId(root.key));
     expect(RootIndex.instance.ofCardId(root.cardId)?.key, root.key);
     expect(RootIndex.instance.byKey(root.key)?.key, root.key);
+  });
+
+  test('关闭算法推导时只收有明确标注的词根', () {
+    const List<WordItem> words = <WordItem>[
+      // 有标注：进索引。
+      WordItem(arabic: 'كَتَبَ', chinese: '写', explanation: '', className: '', id: 0, root: 'ك ت ب'),
+      // 只有两个字母的标注不算标注，关闭推导时不建根卡。
+      WordItem(arabic: 'عَلِمَ', chinese: '知道', explanation: '', className: '', id: 1, root: 'ع ل'),
+      // 无标注的词只能靠推导。
+      WordItem(arabic: 'مَدْرَسَة', chinese: '学校', explanation: '', className: '', id: 2),
+    ];
+    expect(rootDeriveFallback, isFalse);
+    RootIndex.instance.rebuild(words);
+    expect(RootIndex.instance.entries.length, 1);
+    expect(RootIndex.instance.ofWord(1), isNull);
+    expect(RootIndex.instance.ofWord(2), isNull);
+
+    rootDeriveFallback = true;
+    addTearDown(() => rootDeriveFallback = false);
+    RootIndex.instance.rebuild(words);
+    expect(RootIndex.instance.entries.length, 3);
+    expect(RootIndex.instance.ofWord(1)?.key, 'علم');
+    expect(RootIndex.instance.ofWord(2)?.key, 'درس');
   });
 
   test('clear 后索引为空', () {

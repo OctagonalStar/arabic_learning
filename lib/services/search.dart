@@ -390,6 +390,12 @@ int getLevenshtein(String s, String t) {
 
 final _arabicStemmer = ArabicStemmer();
 
+/// 是否允许用算法从词形推导词根（学习设置项，默认关闭）。
+///
+/// 只约束「词根索引 / 词根卡」：检索的易混词分级与用户输入的词根查询仍会推导，
+/// 否则没有词根标注的词会失去同根召回。改动后必须重建 [RootIndex]。
+bool rootDeriveFallback = false;
+
 /// 获取单词用于相似度计算的词根。
 ///
 /// 优先使用词库提供的 [WordItem.root]（只去发音符号与分隔空格、折叠 أإآ 与 ى、
@@ -400,9 +406,15 @@ final _arabicStemmer = ArabicStemmer();
 /// **不足三母的标注一律不信**：真词根至少三母，两母标注只可能是虚词或脏数据，
 /// 这种情况改用词形推导；推导也拿不到词根时返回空串（该词不进词根索引）。
 String wordRoot(WordItem word) {
-  final String provided = _normalizeRootText(word.root);
+  final String provided = rootAnnotation(word);
   if (provided.length >= 3) return provided;
   return _arabicStemmer.extractRoot(word.arabic);
+}
+
+/// 词库给这个词标注的归一化词根（无标注或标注过短时为空串）。
+String rootAnnotation(WordItem word) {
+  final String provided = _normalizeRootText(word.root);
+  return provided.length >= 3 ? provided : '';
 }
 
 /// 归一化词库给的词根文本：去掉发音符号与空白，折叠阿列夫变体，删除 ة。
@@ -415,13 +427,11 @@ String _normalizeRootText(String raw) => raw
     .trim();
 
 /// 将用户输入归一化为词根键，用于精确词根匹配（去除发音符号/空白，统一阿列夫等）。
-String normalizeRootKey(String input) => wordRoot(WordItem(
-  arabic: input.replaceAll(_whitespaceRunRegExp, ''),
-  chinese: input,
-  explanation: "",
-  id: -1,
-  className: "",
-));
+String normalizeRootKey(String input) {
+  final String provided = _normalizeRootText(input);
+  if (provided.length >= 3) return provided;
+  return _arabicStemmer.extractRoot(input.replaceAll(_whitespaceRunRegExp, ''));
+}
 
 /// 将词库提供的词性字符串映射为[ArabicPOS]。
 ///
@@ -1033,13 +1043,17 @@ class RootIndex {
   bool get hasRoots => _entries.isNotEmpty;
 
   /// 重建索引。词库任何变动都要经过这里（[BKSearch.rebuild] 已代调）。
+  ///
+  /// 关闭「允许算法推导的词根」时只收有明确标注的词：没有标注的词既不建根卡，
+  /// 也不进词根题，避免把推导错的词根当成学习单位。
   void rebuild(List<WordItem> words) {
     _byKey.clear();
     _byWordId.clear();
     _byCardId.clear();
     final Map<String, List<WordItem>> grouped = <String, List<WordItem>>{};
     for (final WordItem word in words) {
-      if (word.root.isEmpty) continue;
+      // 关闭推导时只认明确标注：无标注或标注不足三母的词都不建根卡。
+      if (!rootDeriveFallback && rootAnnotation(word).isEmpty) continue;
       final String key = wordRoot(word);
       // 一个字母的「词根」只可能来自虚词或脏数据，不构成词根卡。
       if (key.length < 2) continue;
