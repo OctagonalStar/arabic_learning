@@ -74,6 +74,10 @@ class _SimpleBKTree {
 final RegExp _alefVariantsRegExp = RegExp(r'[أإآ]');
 final RegExp _whitespaceRunRegExp = RegExp(r'\s+');
 
+/// 词根标注里允许出现的符号：发音符号、超长连接符、上标阿列夫、古兰经标记。
+final RegExp _rootDiacriticsRegExp =
+    RegExp(r'[\u064B-\u065F\u0640\u0670\u06D6-\u06ED]');
+
 /// 简单的词性枚举，用于区分词汇类别
 enum ArabicPOS {
   verb,   // 动词
@@ -388,18 +392,27 @@ final _arabicStemmer = ArabicStemmer();
 
 /// 获取单词用于相似度计算的词根。
 ///
-/// 优先使用词库提供的 [WordItem.root]（去掉发音符号 / 括号 / 斜杠后缀等扩展
-/// 部分并去除分隔空格）；为空时回退到 [ArabicStemmer] 从词形提取。
+/// 优先使用词库提供的 [WordItem.root]（只去发音符号与分隔空格、折叠 أإآ 与 ى、
+/// 删除 ة）；为空时回退到 [ArabicStemmer] 从词形提取。
 ///
-/// **不足三母的标注一律不信**：部分 jsonl 词库把 `ع ل م` 截断成 `عل`（甚至只剩
-/// `ع`），直接当键会把「知道 / 知识 / 科学」这类词归进两母假词根，所以这种情况
-/// 改用词形推导；推导也拿不到词根时返回空串（该词不进词根索引）。
+/// **不能走 `removeAracicExtensionPart`**：那里把独立的 `ج` / `م` 当复数标记，
+/// 而词根字符串本身就是空格分隔的字母序列，`ع ل م` 会被截成 `ع ل`、`أ ج ر` 截成 `ا`。
+/// **不足三母的标注一律不信**：真词根至少三母，两母标注只可能是虚词或脏数据，
+/// 这种情况改用词形推导；推导也拿不到词根时返回空串（该词不进词根索引）。
 String wordRoot(WordItem word) {
-  final String provided =
-      _arabicStemmer.normalize(word.root).replaceAll(_whitespaceRunRegExp, '');
+  final String provided = _normalizeRootText(word.root);
   if (provided.length >= 3) return provided;
   return _arabicStemmer.extractRoot(word.arabic);
 }
+
+/// 归一化词库给的词根文本：去掉发音符号与空白，折叠阿列夫变体，删除 ة。
+String _normalizeRootText(String raw) => raw
+    .replaceAll(_rootDiacriticsRegExp, '')
+    .replaceAll(_alefVariantsRegExp, 'ا')
+    .replaceAll('ى', 'ا')
+    .replaceAll('ة', '')
+    .replaceAll(_whitespaceRunRegExp, '')
+    .trim();
 
 /// 将用户输入归一化为词根键，用于精确词根匹配（去除发音符号/空白，统一阿列夫等）。
 String normalizeRootKey(String input) => wordRoot(WordItem(

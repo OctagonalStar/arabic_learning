@@ -79,30 +79,40 @@ void main() {
     });
   });
 
-  group('wordRoot：标注不足三母时自行推导', () {
-    test('两母标注不被采信', () {
-      // 大纲词库把 علم 系列整批标成 «عل»，只信它会让 18 个词落在两母假词根上。
+  group('wordRoot：词库标注优先，标注缺失时才推导', () {
+    test('空格分隔的词根不被当成复数标记截断', () {
+      // 回归：曾用 `removeAracicExtensionPart` 归一化词根，它把独立的 ج / م 当
+      // 复数标记，于是 `ع ل م` 变成 `ع ل`、`أ ج ر` 变成 `ا`。
       const WordItem knowledge = WordItem(
         arabic: 'عِلْم',
         chinese: '知识',
         explanation: '',
         className: '第一课',
         id: 0,
-        root: 'عل',
+        root: 'ع ل م',
       );
-      expect(wordRoot(knowledge), 'علم');
-    });
-
-    test('三母标注原样使用', () {
-      const WordItem book = WordItem(
-        arabic: 'كِتَابٌ',
-        chinese: '书',
+      const WordItem wage = WordItem(
+        arabic: 'أَجْر',
+        chinese: '报酬',
         explanation: '',
         className: '第一课',
         id: 1,
-        root: 'ك ت ب',
+        root: 'أ ج ر',
       );
-      expect(wordRoot(book), 'كتب');
+      expect(wordRoot(knowledge), 'علم');
+      expect(wordRoot(wage), 'اجر');
+    });
+
+    test('两母标注不采信，改用词形推导', () {
+      const WordItem particle = WordItem(
+        arabic: 'إِذَا',
+        chinese: '如果',
+        explanation: '',
+        className: '第一课',
+        id: 2,
+        root: 'إذ',
+      );
+      expect(wordRoot(particle), 'اذا');
     });
   });
 
