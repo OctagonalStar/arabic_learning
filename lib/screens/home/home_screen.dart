@@ -91,7 +91,7 @@ class HomePage extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: _maxContentWidth),
             child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              padding: const EdgeInsets.only(bottom: 150.0),
               child: wide
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.start,

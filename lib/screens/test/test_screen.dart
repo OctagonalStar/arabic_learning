@@ -78,7 +78,7 @@ class TestPage extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: _maxContentWidth),
             child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              padding: const EdgeInsets.only(bottom: 150.0),
               child: wide
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,

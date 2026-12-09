@@ -99,7 +99,7 @@ class LearningPage extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: _maxContentWidth),
             child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              padding: const EdgeInsets.only(bottom: 150.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
@@ -118,7 +118,7 @@ class LearningPage extends StatelessWidget {
                     actions,
                     const SizedBox(height: AppSpacing.md),
                     more,
-                  ],
+                  ]
                 ],
               ),
             ),
