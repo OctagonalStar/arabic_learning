@@ -52,7 +52,7 @@ screens/  →  services/  models/  theme/  widgets/
 | `SpellQuestion` | `questions.dart` | 拼写题。 |
 | `ListeningQuestion` | `questions.dart` | 听力题（含播放与重播）。 |
 | `TestItem` | `questions.dart` | 题面公共外壳（题干 + 提示文本）。 |
-| `FlipWordCard` | `flip_word_card.dart` | 翻卡单词卡片（正/反面、发音、收藏、释义遮挡、FSRS 记忆态）。列表、复习、详解浮层都用它。 |
+| `FlipWordCard` | `flip_word_card.dart` | 翻卡单词卡片（正/反面、发音、收藏、释义遮挡、FSRS 记忆态）。可翻卡的浏览态左上角带编辑入口，保存后本卡就地刷新。列表、复习、详解浮层都用它。 |
 | `FlipRootCard` | `flip_root_card.dart` | 单面词根卡（不翻面）：词根字母 + 词根释义 + FSRS 记忆态 + 同根词列表（点条目开单词卡）、词根收藏。`masked` 时整卡被遮挡，复习与详解共用。 |
 | `RootCardQuestion` | `flip_root_card.dart` | 词根自评题：词根卡 + 评级按钮（`SelfRatingQuestion` 的词根版）。 |
 | `FlipCardMemorySection` / `FlipCardMaskOverlay` | `flip_word_card.dart` | 卡片背面的 FSRS 记忆态区块 / 释义遮挡层；词根卡复用同一套视觉。 |
@@ -149,7 +149,7 @@ screens/  →  services/  models/  theme/  widgets/
 | 符号 | 文件 | 作用 |
 | --- | --- | --- |
 | `Global`（`ChangeNotifier`，唯一 app 级 provider） | `global_state.dart` | 初始化编排、主题、设置持久化、`conveySetting()`、`reloadStoredData()`、`updateLearningStreak()`、`uiLogger`。`context.read<Global>()`。 |
-| `AppData()` | `app_data.dart` | 词库/配置/TTS 的单例门面：`init()`、`config`、`wordData`、`importDictData`、`compactUnreferencedWords`、`resetDictsPreservingFsrs`、`deleteDictSource`、`loadTTS`/`resetTTS`、`storage`。 |
+| `AppData()` | `app_data.dart` | 词库/配置/TTS 的单例门面：`init()`、`config`、`wordData`、`importDictData`、`updateWord`（按 id 就地改词，不动顺序）、`compactUnreferencedWords`、`resetDictsPreservingFsrs`、`deleteDictSource`、`loadTTS`/`resetTTS`、`storage`。 |
 | `FSRS()` | `fsrs.dart` | 调度核心：`initAsync`、`produceCard`、`cardFor`、`isContained`、`getWillDueCount`、`getOverdueCount`、`getForecastCounts`、`remapWordIds`、`save/flush`。`FSRSConfig` 存参数。词根模式另加 `rootMode`、`setRootMode`、`rootForReview`、`produceRootCard`、`learnedWordIds`。 |
 | `BKSearch` | `search.dart` | 静态词库检索：`init` / `rebuild` / `lookup` / `search` / `searchWithTiers`。另有 `ArabicStemmer`、`VocabularyLookupIndex`、`wordsForRoot`。 |
 | `RootIndex` | `search.dart` | 词根索引：`rebuild`（随 `BKSearch.rebuild` 自动刷新）、`entries`、`ofWord`、`ofCardId`、`byKey`、`hasRoots`。词根键统一走 `wordRoot`（标注 ≥3 字母才采信，否则由词形推导）。全局开关 `rootDeriveFallback`（学习设置「允许算法推导的词根」）关闭时只收有标注的词，`compactRootDisplay`（「无间隔词根」）只改 `RootEntry.display` 的显示形式，不影响 `key` 与根卡身份。 |

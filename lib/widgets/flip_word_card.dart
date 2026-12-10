@@ -22,8 +22,10 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:arabic_learning/core/date_utils.dart' show dueDayText;
+import 'package:arabic_learning/core/navigation.dart' show pushPage;
 import 'package:arabic_learning/models/dict.dart' show WordItem;
 import 'package:arabic_learning/models/root.dart' show RootEntry, buildRootEntry;
+import 'package:arabic_learning/screens/learning/word_edit_page.dart' show WordEditPage;
 import 'package:arabic_learning/services/app_data.dart' show AppData;
 import 'package:arabic_learning/services/favorites.dart' show FavoriteStore;
 import 'package:arabic_learning/services/fsrs.dart' show FSRS;
@@ -107,14 +109,23 @@ class _FlipWordCardState extends State<FlipWordCard> {
   /// 展开层打开期间隐藏原位卡片，避免与展开层卡片重影。
   bool _expanded = false;
 
+  /// 本地词条副本：编辑页返回后就地替换，无需父级重建（网格多在不监听 Global 的 State 里）。
+  late WordItem _word = widget.word;
+
+  @override
+  void didUpdateWidget(FlipWordCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.word, widget.word)) _word = widget.word;
+  }
+
   /// 解析该词的全部归属：外部传入优先，其次全局反查索引，最后回退旧单值 className。
   List<WordMembership> get _memberships {
     final List<WordMembership> resolved =
-        widget.memberships ?? WordMembershipIndex.instance.of(widget.word.id);
+        widget.memberships ?? WordMembershipIndex.instance.of(_word.id);
     if (resolved.isNotEmpty) return resolved;
-    if (widget.word.className.isNotEmpty) {
+    if (_word.className.isNotEmpty) {
       return <WordMembership>[
-        WordMembership(source: '', course: widget.word.className),
+        WordMembership(source: '', course: _word.className),
       ];
     }
     return const <WordMembership>[];
@@ -140,7 +151,7 @@ class _FlipWordCardState extends State<FlipWordCard> {
             width: useWidth,
             height: useHeight,
             child: _FlipCardSurface(
-              word: widget.word,
+              word: _word,
               width: useWidth,
               height: useHeight,
               showBack: true,
@@ -156,7 +167,7 @@ class _FlipWordCardState extends State<FlipWordCard> {
           width: useWidth,
           height: useHeight,
           child: _FlipCardSurface(
-            word: widget.word,
+            word: _word,
             width: useWidth,
             height: useHeight,
             showBack: false,
@@ -168,6 +179,8 @@ class _FlipWordCardState extends State<FlipWordCard> {
                 ? (widget.masked ? _maskedHint : _expandHint)
                 : null,
             onFavoriteChanged: widget.onFavoriteChanged,
+            // 只在可翻卡的浏览态提供编辑入口，避免混进学习 / 自评 / 答案卡。
+            onEdit: widget.enableFlip && !widget.masked ? () => _openEdit(context) : null,
           ),
         );
 
@@ -211,7 +224,7 @@ class _FlipWordCardState extends State<FlipWordCard> {
       transitionDuration: Duration.zero,
       pageBuilder: (BuildContext dialogContext, Animation<double> animation, Animation<double> secondaryAnimation) {
         return _FlipWordCardOverlay(
-          word: widget.word,
+          word: _word,
           masked: widget.masked,
           memberships: _memberships,
           sourceRect: sourceRect,
@@ -225,6 +238,14 @@ class _FlipWordCardState extends State<FlipWordCard> {
     setState(() {
       _expanded = false;
     });
+  }
+
+  /// 打开编辑页；返回修改后的词条时就地刷新本卡（id 不变，其余以返回值覆盖）。
+  Future<void> _openEdit(BuildContext context) async {
+    final WordItem? updated = await pushPage<WordItem>(context, WordEditPage(word: _word));
+    if (updated == null || !mounted) return;
+    setState(() => _word = updated);
+    widget.onFavoriteChanged?.call();
   }
 
   /// 反向动画结束后由展开层回调，先恢复原位卡片再 pop，避免闪帧。
@@ -249,6 +270,7 @@ class _FlipCardSurface extends StatelessWidget {
   final String? hintText;
   final List<WordMembership> memberships;
   final VoidCallback? onFavoriteChanged;
+  final VoidCallback? onEdit;
 
   const _FlipCardSurface({
     required this.word,
@@ -259,6 +281,7 @@ class _FlipCardSurface extends StatelessWidget {
     this.masked = false,
     this.hintText,
     this.onFavoriteChanged,
+    this.onEdit,
   });
 
   @override
@@ -322,6 +345,18 @@ class _FlipCardSurface extends StatelessWidget {
                 onChanged: onFavoriteChanged,
               ),
             ),
+            if (onEdit case final VoidCallback edit)
+              Positioned(
+                top: AppSpacing.xxs,
+                left: AppSpacing.xxs,
+                child: _CardCornerIconButton(
+                  icon: Icons.edit_outlined,
+                  tooltip: "编辑单词",
+                  color: scheme.onSurfaceVariant,
+                  width: width,
+                  onPressed: edit,
+                ),
+              ),
           ],
         ),
       ),
@@ -361,9 +396,39 @@ class _FavoriteStarButtonState extends State<_FavoriteStarButton> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool favorited = FavoriteStore().contains(widget.wordId);
-    // 图标随卡片宽度缩放（120 宽约 19px，大卡封顶 28px）；点按区域不小于
-    // 32px，保证小卡片上仍有可用的点按尺寸。
-    final double iconSize = math.min(28.0, widget.width * 0.16);
+    return _CardCornerIconButton(
+      icon: favorited ? Icons.star : Icons.star_border,
+      tooltip: favorited ? "取消收藏" : "收藏",
+      color: favorited ? scheme.primary : scheme.onSurfaceVariant,
+      width: widget.width,
+      onPressed: _toggle,
+    );
+  }
+}
+
+/// 卡片角落的图标按钮（收藏 / 编辑共用）。
+///
+/// 图标随卡片宽度缩放（120 宽约 19px，大卡封顶 28px）；点按区域不小于 32px，
+/// 保证小卡片上仍有可用的点按尺寸。内层按钮在手势竞争中优先于外层卡片的
+/// 翻卡 [GestureDetector]，不会触发展开。
+class _CardCornerIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final double width;
+  final VoidCallback onPressed;
+
+  const _CardCornerIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.color,
+    required this.width,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final double iconSize = math.min(28.0, width * 0.16);
     final double tapSize = math.max(32.0, iconSize + 12.0);
     return SizedBox(
       width: tapSize,
@@ -372,13 +437,9 @@ class _FavoriteStarButtonState extends State<_FavoriteStarButton> {
         visualDensity: VisualDensity.compact,
         padding: EdgeInsets.zero,
         iconSize: iconSize,
-        tooltip: favorited ? "取消收藏" : "收藏",
-        onPressed: _toggle,
-        icon: Icon(
-          favorited ? Icons.star : Icons.star_border,
-          size: iconSize,
-          color: favorited ? scheme.primary : scheme.onSurfaceVariant,
-        ),
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, size: iconSize, color: color),
       ),
     );
   }
