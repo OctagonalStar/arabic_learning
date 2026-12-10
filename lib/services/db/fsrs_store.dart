@@ -86,6 +86,7 @@ Map<String, dynamic> fsrsConfigMeta(FSRSConfig config) {
     'personalFactor': config.personalFactor,
     'pushCategories': config.pushCategories,
     'reviewQuestionSections': config.reviewQuestionSections,
+    'rootMode': config.rootMode,
   };
 }
 
