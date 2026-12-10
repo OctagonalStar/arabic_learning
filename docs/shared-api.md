@@ -52,7 +52,7 @@ screens/  →  services/  models/  theme/  widgets/
 | `SpellQuestion` | `questions.dart` | 拼写题。 |
 | `ListeningQuestion` | `questions.dart` | 听力题（含播放与重播）。 |
 | `TestItem` | `questions.dart` | 题面公共外壳（题干 + 提示文本）。 |
-| `FlipWordCard` | `flip_word_card.dart` | 翻卡单词卡片（正/反面、发音、收藏、释义遮挡、FSRS 记忆态）。可翻卡的浏览态左上角带编辑入口，保存后本卡就地刷新。列表、复习、详解浮层都用它。 |
+| `FlipWordCard` | `flip_word_card.dart` | 翻卡单词卡片（正/反面、发音、收藏、释义遮挡、FSRS 记忆态）。可翻卡的浏览态在**背面**带「编辑单词」按钮（展开层内直接编辑，保存后本卡就地刷新）。列表、复习、详解浮层都用它。 |
 | `FlipRootCard` | `flip_root_card.dart` | 单面词根卡（不翻面）：词根字母 + 词根释义 + FSRS 记忆态 + 同根词列表（点条目开单词卡）、词根收藏。`masked` 时整卡被遮挡，复习与详解共用。 |
 | `RootCardQuestion` | `flip_root_card.dart` | 词根自评题：词根卡 + 评级按钮（`SelfRatingQuestion` 的词根版）。 |
 | `FlipCardMemorySection` / `FlipCardMaskOverlay` | `flip_word_card.dart` | 卡片背面的 FSRS 记忆态区块 / 释义遮挡层；词根卡复用同一套视觉。 |
