@@ -258,6 +258,9 @@ class ArabicStemmer {
       );
     }
     if (stripped.length < 3) return AnalysisResult('', "Too Short", ArabicPOS.unknown);
+    // 词式库全部落空时剩下的只是剥离残留：五母以上基本是没剥干净的词组或外来词，
+    // 当词根用会把无关词归到一起，不如按「无词根」处理（四母仍可能是真词根，保留）。
+    if (stripped.length > 4) return AnalysisResult('', "Too Long", ArabicPOS.unknown);
     return AnalysisResult(stripped, "Fallback/Form I", ArabicPOS.unknown);
   }
 
