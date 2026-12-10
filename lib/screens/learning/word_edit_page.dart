@@ -38,7 +38,8 @@ class _WordEditPageState extends State<WordEditPage> {
   late final TextEditingController _plural = TextEditingController(text: widget.word.plural);
   late final TextEditingController _present = TextEditingController(text: widget.word.present);
   late final TextEditingController _masdar = TextEditingController(text: widget.word.masdar);
-  late final TextEditingController _categories = TextEditingController(text: widget.word.categories.join("、"));
+  late final TextEditingController _categoryInput = TextEditingController();
+  late final List<String> _categories = List<String>.of(widget.word.categories);
   late String _pos = widget.word.pos;
   late bool? _gender = widget.word.gender;
 
@@ -52,21 +53,19 @@ class _WordEditPageState extends State<WordEditPage> {
       _plural,
       _present,
       _masdar,
-      _categories,
+      _categoryInput,
     ]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  /// 中文顿号/逗号/分号都当分隔符，去空去重。
-  static List<String> _parseCategories(String raw) {
-    final List<String> result = <String>[];
-    for (final String part in raw.split(RegExp(r"[、,，;；]"))) {
-      final String value = part.trim();
-      if (value.isNotEmpty && !result.contains(value)) result.add(value);
-    }
-    return result;
+  /// 添加一个分类标签；已存在或空白则忽略。
+  void _addCategory([String? raw]) {
+    final String value = (raw ?? _categoryInput.text).trim();
+    _categoryInput.clear();
+    if (value.isEmpty || _categories.contains(value)) return;
+    setState(() => _categories.add(value));
   }
 
   Future<void> _save() async {
@@ -83,7 +82,7 @@ class _WordEditPageState extends State<WordEditPage> {
       className: widget.word.className,
       id: widget.word.id,
       root: _root.text.trim(),
-      categories: _parseCategories(_categories.text),
+      categories: _categories,
       pos: _pos,
       plural: _plural.text.trim(),
       gender: _gender,
@@ -243,11 +242,52 @@ class _WordEditPageState extends State<WordEditPage> {
                   ),
                   _field(
                     "分类",
-                    TextField(
-                      controller: _categories,
-                      decoration: appInputDecoration(context, hintText: "用逗号或顿号分隔"),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _categoryInput,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _addCategory(),
+                          decoration: appInputDecoration(
+                            context,
+                            hintText: "输入标签后回车添加",
+                            suffix: IconButton(
+                              tooltip: "添加标签",
+                              icon: const Icon(Icons.add),
+                              onPressed: _addCategory,
+                            ),
+                          ),
+                        ),
+                        if (_categories.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Wrap(
+                            spacing: AppSpacing.xxs,
+                            runSpacing: AppSpacing.xxs,
+                            children: [
+                              for (final String category in _categories)
+                                InputChip(
+                                  label: Text(category),
+                                  labelStyle: theme.textTheme.labelMedium?.copyWith(
+                                    color: theme.colorScheme.onSecondaryContainer,
+                                  ),
+                                  backgroundColor: theme.colorScheme.secondaryContainer,
+                                  side: BorderSide.none,
+                                  deleteIcon: Icon(
+                                    Icons.close_rounded,
+                                    size: 16.0,
+                                    color: theme.colorScheme.onSecondaryContainer,
+                                  ),
+                                  onDeleted: () => setState(() => _categories.remove(category)),
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
                     ),
-                    note: "示例：${widget.word.categories.isEmpty ? "基础、日常" : widget.word.categories.join("、")}",
+                    note: "标签用于分类筛选与计划范围，删除后不再匹配",
                   ),
                   Button(
                     onPressed: _save,
