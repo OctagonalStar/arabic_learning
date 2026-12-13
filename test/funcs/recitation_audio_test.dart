@@ -95,5 +95,46 @@ void main() {
       expect(segments.first.start, 0);
       expect(segments.last.start, closeTo(0.7, 0.05));
     });
+
+    test('maxSegments=1 时整段不切分', () {
+      final Float32List samples = Float32List.fromList(<double>[
+        ..._tone(4800),
+        ...List<double>.filled(12800, 0), // 0.8s
+        ..._tone(4800),
+      ]);
+      final List<({Float32List samples, double start})> segments =
+          splitSegments(samples, maxSegments: 1);
+      expect(segments, hasLength(1));
+      expect(segments.single.samples.length, 22400);
+    });
+
+    test('maxSegments=2 时只保留最长的停顿作切点', () {
+      final Float32List samples = Float32List.fromList(<double>[
+        ..._tone(4800), // 0.3s
+        ...List<double>.filled(16000, 0), // 1.0s 长停顿
+        ..._tone(4800), // 0.3s
+        ...List<double>.filled(11200, 0), // 0.7s 短停顿
+        ..._tone(4800), // 0.3s
+      ]);
+      final List<({Float32List samples, double start})> segments =
+          splitSegments(samples, maxSegments: 2);
+      expect(segments, hasLength(2));
+      // 切在 1.0s 停顿中点（约 0.8s），较短的 0.7s 停顿不切。
+      expect(segments.last.start, closeTo(0.8, 0.05));
+    });
+  });
+
+  group('sentenceMaxSegments', () {
+    test('按录音时长分档', () {
+      expect(sentenceMaxSegments(10), 1);
+      expect(sentenceMaxSegments(14.9), 1);
+      expect(sentenceMaxSegments(15), 3);
+      expect(sentenceMaxSegments(29.9), 3);
+      expect(sentenceMaxSegments(30), 5);
+      expect(sentenceMaxSegments(59.9), 5);
+      expect(sentenceMaxSegments(60), 8);
+      expect(sentenceMaxSegments(89.9), 8);
+      expect(sentenceMaxSegments(90), 8);
+    });
   });
 }

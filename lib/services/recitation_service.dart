@@ -28,6 +28,7 @@ class RecitationService {
   Future<RecitationOutcome> analyze({
     required String reference,
     required String wavPath,
+    bool sentenceMode = false,
     void Function(String status)? onStatus,
   }) async {
     final Stopwatch watch = Stopwatch()..start();
@@ -45,9 +46,12 @@ class RecitationService {
     }
     final Float32List samples = decodeWav16(bytes);
     final SpeechAnalysis speech = analysis(samples);
-    final List<({Float32List samples, double start})> segments =
-        splitSegments(samples);
     final double audioSeconds = samples.length / recitationSampleRate;
+    // 逐句按录音时长限制段数；整篇保持原样（不限段）。
+    final List<({Float32List samples, double start})> segments = splitSegments(
+      samples,
+      maxSegments: sentenceMode ? sentenceMaxSegments(audioSeconds) : null,
+    );
     _logger.info(
         '分析开始: wav=$wavPath, bytes=${bytes.length}, 时长=${audioSeconds.toStringAsFixed(2)}s, '
         '语音占比=${speech.speechRatio.toStringAsFixed(3)}, 停顿=${speech.pauses.length}, '

@@ -23,6 +23,9 @@ const double segmentSilenceSeconds = 0.6;
 /// Whisper 单次窗口上限（秒）；更长的段必须硬切。
 const double maxSegmentSeconds = 25;
 
+/// 逐句背诵单次录音硬上限（秒）；到点自动停止并评分。
+const int recitationSentenceMaxSeconds = 90;
+
 /// 把 16-bit 单声道 PCM 的 WAV 解码成 [-1, 1] 的浮点采样。
 ///
 /// 只接受 RIFF/WAVE + PCM 16-bit + 单声道；其余格式抛出
@@ -106,31 +109,81 @@ SpeechAnalysis analysis(Float32List samples, {int sampleRate = recitationSampleR
   return SpeechAnalysis(speechRatio: voiced / rms.length, pauses: pauses);
 }
 
+/// 逐句背诵按录音时长限制送识别的段数（短录音不过度切分）。
+///
+/// 分段是为了让每段都能被 Whisper 完整转写；逐句句子短，切太碎反而伤评分。
+int sentenceMaxSegments(double seconds) {
+  if (seconds < 15) return 1;
+  if (seconds < 30) return 3;
+  if (seconds < 60) return 5;
+  return 8; // <90s 及逐句上限 90s
+}
+
 /// 按 0.6s 以上的停顿切段，并把超过 25s 的段硬切，保证每段都能被 Whisper 完整转写。
+///
+/// [maxSegments] 给定时最多产出这么多段：停顿切点按停顿长短保留最长的
+/// `maxSegments - 1` 个，其余停顿不切（逐句背诵用来限制段数）。
 List<({Float32List samples, double start})> splitSegments(
   Float32List samples, {
   int sampleRate = recitationSampleRate,
+  int? maxSegments,
 }) {
   final int window = _windowSamples(sampleRate);
   final List<double> rms = _rmsWindows(samples, window);
-  final List<int> cuts = <int>[0];
+  final List<({int at, double gap})> pauses = <({int at, double gap})>[];
   if (rms.isNotEmpty) {
     final double threshold = _threshold(rms);
     for (final ({int start, int end}) run in _silentRuns(rms, threshold)) {
       if (run.start == 0 || run.end >= rms.length) continue;
       final double start = run.start * analysisWindowMs / 1000;
       final double end = run.end * analysisWindowMs / 1000;
-      if (end - start >= segmentSilenceSeconds) {
-        cuts.add(((start + end) / 2 * sampleRate).round());
+      final double gap = end - start;
+      if (gap >= segmentSilenceSeconds) {
+        pauses.add((at: ((start + end) / 2 * sampleRate).round(), gap: gap));
       }
     }
   }
-  cuts.add(samples.length);
+
+  final int keep = maxSegments == null
+      ? pauses.length
+      : math.min(pauses.length, math.max(0, maxSegments - 1));
+  final List<int> chosen = (keep < pauses.length
+          ? (pauses.toList()..sort((a, b) => b.gap.compareTo(a.gap)))
+          : pauses)
+      .take(keep)
+      .map((e) => e.at)
+      .toList();
+  final List<int> cuts = <int>[0, ...chosen, samples.length]..sort();
 
   final List<({Float32List samples, double start})> result =
       <({Float32List samples, double start})>[];
   for (int i = 0; i + 1 < cuts.length; i++) {
     _appendChunk(result, samples, cuts[i], cuts[i + 1], sampleRate);
+  }
+  // 硬切（>25s）可能让段数超过上限；合并相邻最短的两段直到不超。
+  if (maxSegments != null) {
+    while (result.length > maxSegments && result.length >= 2) {
+      int best = 0;
+      int bestLen = result[0].samples.length + result[1].samples.length;
+      for (int i = 1; i + 1 < result.length; i++) {
+        final int len = result[i].samples.length + result[i + 1].samples.length;
+        if (len < bestLen) {
+          bestLen = len;
+          best = i;
+        }
+      }
+      final ({Float32List samples, double start}) a = result[best];
+      final ({Float32List samples, double start}) b = result[best + 1];
+      final Float32List merged =
+          Float32List(a.samples.length + b.samples.length)
+            ..setAll(0, a.samples)
+            ..setAll(a.samples.length, b.samples);
+      result.replaceRange(
+        best,
+        best + 2,
+        <({Float32List samples, double start})>[(samples: merged, start: a.start)],
+      );
+    }
   }
   return result;
 }
