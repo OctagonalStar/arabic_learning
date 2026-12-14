@@ -25,6 +25,8 @@ import 'package:arabic_learning/screens/test/recitation/recitation_result.dart'
 import 'package:arabic_learning/services/app_data.dart';
 import 'package:arabic_learning/services/global_state.dart';
 import 'package:arabic_learning/services/recitation_recorder.dart';
+import 'package:arabic_learning/services/recitation_audio.dart'
+    show recitationSentenceMaxSeconds;
 import 'package:arabic_learning/services/recitation_scorer.dart';
 import 'package:arabic_learning/services/recitation_service.dart';
 import 'package:arabic_learning/services/recitation_store.dart';
@@ -202,6 +204,11 @@ class _RecitationReciteTabState extends State<RecitationReciteTab>
         final DateTime? started = _startedAt;
         if (!mounted || started == null) return;
         final int elapsed = DateTime.now().difference(started).inSeconds;
+        // 逐句录音硬上限 90s：到点自动停止并评分（整篇不受限）。
+        if (index >= 0 && elapsed >= recitationSentenceMaxSeconds) {
+          _stopAndScore(index);
+          return;
+        }
         if (elapsed != _seconds) setState(() => _seconds = elapsed);
       });
     } finally {
@@ -240,6 +247,7 @@ class _RecitationReciteTabState extends State<RecitationReciteTab>
       final RecitationOutcome outcome = await RecitationService().analyze(
         reference: reference,
         wavPath: wavPath,
+        sentenceMode: index >= 0,
         onStatus: (String status) {
           if (mounted) setState(() => _status = status);
         },

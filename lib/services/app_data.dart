@@ -661,6 +661,21 @@ class AppData {
     return changed;
   }
 
+  /// 就地替换一条词条（按 [WordItem.id] 定位，不重排、不改变 id）。
+  ///
+  /// 词条 id 是位置下标，所以只改内容不改顺序，FSRS、收藏、计划等以 id 为键的
+  /// 旁路数据全部保持有效。写入后重建检索与词根索引。id 越界返回 false。
+  bool updateWord(WordItem word) {
+    final List<WordItem> words = List<WordItem>.of(wordData.words);
+    if (word.id < 0 || word.id >= words.length) return false;
+    // 非名词不该带阴阳性，写入前统一纠正，避免与 normalizeWordGenders 打架。
+    words[word.id] = word.withGender(WordItem.normalizeGender(word.pos, word.gender));
+    wordData = DictData(words: words, classes: wordData.classes);
+    _persistWordData();
+    logger.info("已修改词条 ${word.id}: ${word.arabic}");
+    return true;
+  }
+
   /// 删除整个词库来源（**仅解除归属，保留词条本体**）。
   ///
   /// 适用于「删除一个导入的词库」。不删除、不重排 `words`，因此不影响以

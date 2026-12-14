@@ -22,8 +22,10 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:arabic_learning/core/date_utils.dart' show dueDayText;
+import 'package:arabic_learning/core/navigation.dart' show pushPage;
 import 'package:arabic_learning/models/dict.dart' show WordItem;
 import 'package:arabic_learning/models/root.dart' show RootEntry, buildRootEntry;
+import 'package:arabic_learning/screens/learning/word_edit_page.dart' show WordEditPage;
 import 'package:arabic_learning/services/app_data.dart' show AppData;
 import 'package:arabic_learning/services/favorites.dart' show FavoriteStore;
 import 'package:arabic_learning/services/fsrs.dart' show FSRS;
@@ -107,14 +109,23 @@ class _FlipWordCardState extends State<FlipWordCard> {
   /// 展开层打开期间隐藏原位卡片，避免与展开层卡片重影。
   bool _expanded = false;
 
+  /// 本地词条副本：编辑页返回后就地替换，无需父级重建（网格多在不监听 Global 的 State 里）。
+  late WordItem _word = widget.word;
+
+  @override
+  void didUpdateWidget(FlipWordCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.word, widget.word)) _word = widget.word;
+  }
+
   /// 解析该词的全部归属：外部传入优先，其次全局反查索引，最后回退旧单值 className。
   List<WordMembership> get _memberships {
     final List<WordMembership> resolved =
-        widget.memberships ?? WordMembershipIndex.instance.of(widget.word.id);
+        widget.memberships ?? WordMembershipIndex.instance.of(_word.id);
     if (resolved.isNotEmpty) return resolved;
-    if (widget.word.className.isNotEmpty) {
+    if (_word.className.isNotEmpty) {
       return <WordMembership>[
-        WordMembership(source: '', course: widget.word.className),
+        WordMembership(source: '', course: _word.className),
       ];
     }
     return const <WordMembership>[];
@@ -140,7 +151,7 @@ class _FlipWordCardState extends State<FlipWordCard> {
             width: useWidth,
             height: useHeight,
             child: _FlipCardSurface(
-              word: widget.word,
+              word: _word,
               width: useWidth,
               height: useHeight,
               showBack: true,
@@ -156,7 +167,7 @@ class _FlipWordCardState extends State<FlipWordCard> {
           width: useWidth,
           height: useHeight,
           child: _FlipCardSurface(
-            word: widget.word,
+            word: _word,
             width: useWidth,
             height: useHeight,
             showBack: false,
@@ -211,12 +222,13 @@ class _FlipWordCardState extends State<FlipWordCard> {
       transitionDuration: Duration.zero,
       pageBuilder: (BuildContext dialogContext, Animation<double> animation, Animation<double> secondaryAnimation) {
         return _FlipWordCardOverlay(
-          word: widget.word,
+          word: _word,
           masked: widget.masked,
           memberships: _memberships,
           sourceRect: sourceRect,
           reduceMotion: reduceMotion,
           onFavoriteChanged: widget.onFavoriteChanged,
+          onWordChanged: (WordItem updated) => setState(() => _word = updated),
           onCloseCompleted: _onOverlayClosed,
         );
       },
@@ -249,6 +261,7 @@ class _FlipCardSurface extends StatelessWidget {
   final String? hintText;
   final List<WordMembership> memberships;
   final VoidCallback? onFavoriteChanged;
+  final VoidCallback? onEdit;
 
   const _FlipCardSurface({
     required this.word,
@@ -259,6 +272,7 @@ class _FlipCardSurface extends StatelessWidget {
     this.masked = false,
     this.hintText,
     this.onFavoriteChanged,
+    this.onEdit,
   });
 
   @override
@@ -268,7 +282,7 @@ class _FlipCardSurface extends StatelessWidget {
     // 有提示行时信息区占 0.6，静态卡没有提示行则占 0.7，避免底部留白。
     final double bodyShare = hintText == null ? 0.7 : 0.6;
     final Widget body = showBack
-        ? _FlipCardDetailBody(word: word, memberships: memberships)
+        ? _FlipCardDetailBody(word: word, memberships: memberships, onEdit: onEdit)
         : _FlipCardFrontBody(word: word, width: width);
     return ClipRRect(
       borderRadius: AppRadius.cardBorder,
@@ -361,9 +375,39 @@ class _FavoriteStarButtonState extends State<_FavoriteStarButton> {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool favorited = FavoriteStore().contains(widget.wordId);
-    // 图标随卡片宽度缩放（120 宽约 19px，大卡封顶 28px）；点按区域不小于
-    // 32px，保证小卡片上仍有可用的点按尺寸。
-    final double iconSize = math.min(28.0, widget.width * 0.16);
+    return _CardCornerIconButton(
+      icon: favorited ? Icons.star : Icons.star_border,
+      tooltip: favorited ? "取消收藏" : "收藏",
+      color: favorited ? scheme.primary : scheme.onSurfaceVariant,
+      width: widget.width,
+      onPressed: _toggle,
+    );
+  }
+}
+
+/// 卡片右上角图标按钮（当前仅收藏星标使用）。
+///
+/// 图标随卡片宽度缩放（120 宽约 19px，大卡封顶 28px）；点按区域不小于 32px，
+/// 保证小卡片上仍有可用的点按尺寸。内层按钮在手势竞争中优先于外层卡片的
+/// 翻卡 [GestureDetector]，不会触发展开。
+class _CardCornerIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final double width;
+  final VoidCallback onPressed;
+
+  const _CardCornerIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.color,
+    required this.width,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final double iconSize = math.min(28.0, width * 0.16);
     final double tapSize = math.max(32.0, iconSize + 12.0);
     return SizedBox(
       width: tapSize,
@@ -372,13 +416,9 @@ class _FavoriteStarButtonState extends State<_FavoriteStarButton> {
         visualDensity: VisualDensity.compact,
         padding: EdgeInsets.zero,
         iconSize: iconSize,
-        tooltip: favorited ? "取消收藏" : "收藏",
-        onPressed: _toggle,
-        icon: Icon(
-          favorited ? Icons.star : Icons.star_border,
-          size: iconSize,
-          color: favorited ? scheme.primary : scheme.onSurfaceVariant,
-        ),
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon, size: iconSize, color: color),
       ),
     );
   }
@@ -466,8 +506,9 @@ RootEntry? _resolveRoot(WordItem word) {
 class _FlipCardDetailBody extends StatelessWidget {
   final WordItem word;
   final List<WordMembership> memberships;
+  final VoidCallback? onEdit;
 
-  const _FlipCardDetailBody({required this.word, required this.memberships});
+  const _FlipCardDetailBody({required this.word, required this.memberships, this.onEdit});
 
   @override
   Widget build(BuildContext context) {
@@ -602,6 +643,16 @@ class _FlipCardDetailBody extends StatelessWidget {
                             ),
                           ),
                       ],
+                    ),
+                  ],
+                  // ── 编辑入口：只在可翻卡的浏览态出现（学习 / 答案卡不传） ──
+                  if (onEdit != null) ...[
+                    SizedBox(height: gapXs),
+                    Button(
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined, size: 18.0),
+                      padding: EdgeInsets.symmetric(horizontal: gapXs, vertical: gapXxs),
+                      child: const Text("编辑单词"),
                     ),
                   ],
                 ],
@@ -1178,6 +1229,9 @@ class _FlipWordCardOverlay extends StatefulWidget {
   final bool masked;
   final List<WordMembership> memberships;
   final VoidCallback? onFavoriteChanged;
+
+  /// 展开层里编辑完成后回传新词条，让原位卡片同步。
+  final ValueChanged<WordItem>? onWordChanged;
   final VoidCallback onCloseCompleted;
 
   const _FlipWordCardOverlay({
@@ -1188,6 +1242,7 @@ class _FlipWordCardOverlay extends StatefulWidget {
     required this.memberships,
     required this.onCloseCompleted,
     this.onFavoriteChanged,
+    this.onWordChanged,
   });
 
   @override
@@ -1196,6 +1251,9 @@ class _FlipWordCardOverlay extends StatefulWidget {
 
 class _FlipWordCardOverlayState extends State<_FlipWordCardOverlay> with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+
+  /// 展开层自己的词条副本：编辑后立刻刷新详情，不必等关闭再打开。
+  late WordItem _word = widget.word;
   bool _closing = false;
 
   @override
@@ -1233,6 +1291,16 @@ class _FlipWordCardOverlayState extends State<_FlipWordCardOverlay> with SingleT
     // 展开动画进行中忽略点击，避免动画未完成就反向播放。
     if (!widget.reduceMotion && _controller.isAnimating) return;
     _close();
+  }
+
+  /// 在展开层里直接编辑：保存后刷新本层与原位卡片。
+  Future<void> _openEdit() async {
+    if (_closing) return;
+    final WordItem? updated = await pushPage<WordItem>(context, WordEditPage(word: _word));
+    if (updated == null || !mounted) return;
+    setState(() => _word = updated);
+    widget.onWordChanged?.call(updated);
+    widget.onFavoriteChanged?.call();
   }
 
   @override
@@ -1283,17 +1351,19 @@ class _FlipWordCardOverlayState extends State<_FlipWordCardOverlay> with SingleT
                           alignment: Alignment.center,
                           transform: Matrix4.identity()..rotateY(math.pi),
                           child: _FlipCardSurface(
-                            word: widget.word,
+                            word: _word,
                             width: currentRect.width,
                             height: currentRect.height,
                             showBack: true,
                             memberships: widget.memberships,
                             hintText: _collapseHint,
                             onFavoriteChanged: widget.onFavoriteChanged,
+                            // 遮挡卡（学习 / 自评）不提供编辑入口。
+                            onEdit: widget.masked ? null : _openEdit,
                           ),
                         )
                       : _FlipCardSurface(
-                          word: widget.word,
+                          word: _word,
                           width: currentRect.width,
                           height: currentRect.height,
                           showBack: false,

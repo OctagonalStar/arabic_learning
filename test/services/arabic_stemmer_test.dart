@@ -56,6 +56,17 @@ void main() {
     expect(stemmer.extractRoot('و'), '');
   });
 
+  group('词式库落空时的剥离残留', () {
+    test('五母以上的残留当无词根，四母仍采信', () {
+      // إِبْرِيل / نَيْسَان 这类外来词剥完还剩六母，当词根只会把无关词归到一起。
+      expect(stemmer.extractRoot('إِبْرِيلُ'), '');
+      expect(stemmer.extractRoot('إِبْرَاهِيمُ'), '');
+      // 四母真词根（برزخ / بعثر）必须保留。
+      expect(stemmer.extractRoot('بَرْزَخ'), 'برزخ');
+      expect(stemmer.extractRoot('بَعْثَرَ'), 'بعثر');
+    });
+  });
+
   group('派生词式与逐层剥离', () {
     test('مفعول / 派生名词剥到三母', () {
       expect(stemmer.extractRoot('مَعْلُومَاتٌ'), 'علم');

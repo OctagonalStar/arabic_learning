@@ -676,5 +676,12 @@ void main() {
       expect(back.penalizeWrongOption, isTrue);
       expect(back.personalFactor, 1.1);
     });
+
+    test('fsrsConfigMeta 保留词根模式', () {
+      final FSRSConfig config = FSRSConfig(enabled: true, scheduler: Scheduler(), rootMode: 2);
+      final Map<String, dynamic> meta = fsrsConfigMeta(config);
+      expect(meta['rootMode'], 2);
+      expect(fsrsConfigFromRows(meta, const <FsrsCardRow>[]).rootMode, 2);
+    });
   });
 }
